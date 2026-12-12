@@ -1,0 +1,13 @@
+services:
+  ws-ipam:
+    build: .
+    container_name: ws-ipam
+    restart: unless-stopped
+    cap_add:
+      - NET_RAW
+    environment:
+      - SCAN_INTERVAL_SECONDS=300
+    ports:
+      - "8080:8000"
+    volumes:
+      - ./data:/app/data
