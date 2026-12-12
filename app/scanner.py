@@ -166,7 +166,7 @@ async def _ping_one(ip_str: str, sem: asyncio.Semaphore) -> tuple[str, bool]:
     async with sem:
         try:
             res = await async_ping(
-                ip_str, count=1, timeout=PING_TIMEOUT, privileged=False
+                ip_str, count=1, timeout=PING_TIMEOUT, privileged=True
             )
             return ip_str, bool(res.is_alive)
         except Exception:
