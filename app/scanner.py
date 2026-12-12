@@ -1,112 +1,142 @@
 import asyncio
 import ipaddress
+import os
+import random
 import socket
+import struct
 from datetime import datetime, timezone
 from icmplib import async_ping
 from app.database import get_connection
 
-MAX_FAILS = 5
+MAX_FAILS = int(os.getenv("MAX_FAILS", "5"))
+PING_TIMEOUT = float(os.getenv("PING_TIMEOUT", "1.0"))
+PING_CONCURRENCY = int(os.getenv("PING_CONCURRENCY", "64"))
 
 
-def resolve_dns(ip_str: str) -> str:
+def get_configured_dns_servers() -> list[str]:
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT value FROM settings WHERE key = 'dns_servers'"
+    ).fetchone()
+    conn.close()
+    if not row or not row["value"]:
+        return []
+    raw = row["value"].replace(",", "\n")
+    servers = []
+    for part in raw.splitlines():
+        item = part.strip()
+        if item and item not in servers:
+            servers.append(item)
+    return servers
+
+
+def _encode_dns_name(name: str) -> bytes:
+    parts = [p.encode("ascii") for p in name.strip(".").split(".") if p]
+    out = bytearray()
+    for p in parts:
+        out.append(len(p))
+        out.extend(p)
+    out.append(0)
+    return bytes(out)
+
+
+def _decode_dns_name(packet: bytes, offset: int) -> tuple[str, int]:
+    labels = []
+    jumped = False
+    jump_end = offset
+    seen_offsets = set()
+
+    while offset < len(packet):
+        if offset in seen_offsets:
+            break
+        seen_offsets.add(offset)
+        length = packet[offset]
+        if length == 0:
+            if not jumped:
+                jump_end = offset + 1
+            offset += 1
+            break
+        if (length & 0xC0) == 0xC0:
+            if offset + 1 >= len(packet):
+                break
+            pointer = ((length & 0x3F) << 8) | packet[offset + 1]
+            if not jumped:
+                jump_end = offset + 2
+            offset = pointer
+            jumped = True
+        else:
+            offset += 1
+            labels.append(
+                packet[offset : offset + length].decode("ascii", errors="ignore")
+            )
+            offset += length
+
+    return ".".join(lbl for lbl in labels if lbl), (jump_end if jumped else offset)
+
+
+def _query_ptr_udp(ip_str: str, dns_server: str, timeout: float = 1.0) -> str:
     try:
-        hostname, _, _ = socket.gethostbyaddr(ip_str)
-        return hostname
-    except (socket.herror, socket.gaierror, OSError):
+        rev_name = ipaddress.ip_address(ip_str).reverse_pointer
+    except ValueError:
         return ""
 
+    txid = random.randint(0, 0xFFFF)
+    header = struct.pack("!HHHHHH", txid, 0x0100, 1, 0, 0, 0)
+    question = _encode_dns_name(rev_name) + struct.pack(
+        "!HH", 12, 1
+    )  # QTYPE=PTR (12), QCLASS=IN (1)
+    packet = header + question
 
-async def ping_host(ip_str: str) -> bool:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(timeout)
     try:
-        res = await async_ping(ip_str, count=1, timeout=0.6, privileged=True)
-        return res.is_alive
-    except Exception:
-        return False
+        sock.sendto(packet, (dns_server, 53))
+        resp, _ = sock.recvfrom(1500)
+    except OSError:
+        return ""
+    finally:
+        sock.close()
+
+    if len(resp) < 12:
+        return ""
+
+    resp_id, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", resp[:12])
+    if resp_id != txid or ancount == 0:
+        return ""
+
+    pos = 12
+    for _ in range(qdcount):
+        _, pos = _decode_dns_name(resp, pos)
+        pos += 4
+
+    for _ in range(ancount):
+        if pos >= len(resp):
+            break
+        _, pos = _decode_dns_name(resp, pos)
+        if pos + 10 > len(resp):
+            break
+        rtype, rclass, _, rdlength = struct.unpack("!HHIH", resp[pos : pos + 10])
+        pos += 10
+        rdata_end = pos + rdlength
+        if rtype == 12 and rclass == 1 and rdata_end <= len(resp):
+            hostname, _ = _decode_dns_name(resp, pos)
+            if hostname:
+                return hostname.rstrip(".")
+        pos = rdata_end
+
+    return ""
 
 
-def ensure_subnet_ips(vlan_row_id: int, cidr: str) -> None:
-    network = ipaddress.ip_network(cidr, strict=False)
-    conn = get_connection()
-    cur = conn.cursor()
+async def resolve_ptr(ip_str: str, dns_servers: list[str]) -> str:
+    if dns_servers:
+        for server in dns_servers:
+            name = await asyncio.to_thread(_query_ptr_udp, ip_str, server, 0.8)
+            if name:
+                return name
+        return ""
 
-    for host in network.hosts():
-        cur.execute(
-            "INSERT OR IGNORE INTO ips (vlan_id, ip, status) VALUES (?, ?, 'frei')",
-            (vlan_row_id, str(host)),
-        )
-
-    conn.commit()
-    conn.close()
-
-
-async def scan_vlan(vlan_id_db: int) -> None:
-    conn = get_connection()
-    cur = conn.cursor()
-    vlan = cur.execute("SELECT * FROM vlans WHERE id = ?", (vlan_id_db,)).fetchone()
-    if not vlan:
-        conn.close()
-        return
-
-    ensure_subnet_ips(vlan["id"], vlan["cidr"])
-    rows = cur.execute("SELECT * FROM ips WHERE vlan_id = ?", (vlan["id"],)).fetchall()
-    conn.close()
-
-    ip_list = [r["ip"] for r in rows]
-    tasks = [ping_host(ip) for ip in ip_list]
-    results = await asyncio.gather(*tasks)
-
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-
-    conn = get_connection()
-    cur = conn.cursor()
-
-    for row, is_alive in zip(rows, results):
-        ip = row["ip"]
-        status = row["status"]
-        fail_count = row["fail_count"]
-        dns_hostname = row["dns_hostname"]
-
-        if is_alive:
-            if not dns_hostname:
-                dns_hostname = await asyncio.to_thread(resolve_dns, ip)
-            cur.execute(
-                """
-                UPDATE ips
-                SET status = 'belegt',
-                    fail_count = 0,
-                    dns_hostname = ?,
-                    last_seen = ?
-                WHERE id = ?
-                """,
-                (dns_hostname, now_str, row["id"]),
-            )
-        else:
-            if status == "belegt":
-                new_fails = fail_count + 1
-                new_status = "nicht_erreichbar" if new_fails >= MAX_FAILS else "belegt"
-                cur.execute(
-                    """
-                    UPDATE ips
-                    SET fail_count = ?,
-                        status = ?
-                    WHERE id = ?
-                    """,
-                    (new_fails, new_status, row["id"]),
-                )
-            elif status == "nicht_erreichbar":
-                cur.execute(
-                    "UPDATE ips SET fail_count = ? WHERE id = ?",
-                    (fail_count + 1, row["id"]),
-                )
-
-    conn.commit()
-    conn.close()
-
-
-async def scan_all_vlans() -> None:
-    conn = get_connection()
-    vlans = conn.execute("SELECT id FROM vlans").fetchall()
-    conn.close()
-
-    for v in vlans:
-        await scan_vlan(v["id"])
+    try:
+        host, _, _ = await asyncio.to_thread(socket.gethostbyaddr, ip_str)
+        return host or ""
+    except OSError:
+        return ""

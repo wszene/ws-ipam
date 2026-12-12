@@ -8,16 +8,20 @@
   <body>
     <div class="topbar">
       <div>
-        <h2 style="margin: 0">ws-ipam · Netzübersicht</h2>
+        <h2 style="margin: 0">ws-ipam – Netz-Übersicht</h2>
         <div class="sub">
           Auto-Scan alle {{ scan_interval }}s · Offline nach 5 Fehlschlägen
         </div>
       </div>
-      {% if auth_enabled %}
-      <form method="post" action="/logout" style="margin: 0">
-        <button type="submit">Logout</button>
-      </form>
-      {% endif %}
+
+      <div class="subnet-actions">
+        <a class="btn-link" href="/settings">Settings</a>
+        {% if auth_enabled %}
+        <form method="post" action="/logout" style="margin: 0">
+          <button type="submit">Logout</button>
+        </form>
+        {% endif %}
+      </div>
     </div>
 
     <!-- Neues Netz hinzufügen -->

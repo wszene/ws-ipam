@@ -327,3 +327,54 @@ async def release_ip(request: Request, ip_id: int):
             url=f"/vlan/{row['vlan_id']}?focus_ip={row['ip']}", status_code=303
         )
     return RedirectResponse(url="/", status_code=303)
+
+
+@app.get("/settings", response_class=HTMLResponse)
+async def settings_page(request: Request, saved: int = 0):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/login", status_code=303)
+
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT value FROM settings WHERE key = 'dns_servers'"
+    ).fetchone()
+    conn.close()
+
+    return templates.TemplateResponse(
+        "settings.html",
+        {
+            "request": request,
+            "dns_servers": row["value"] if row else "",
+            "saved": bool(saved),
+            "auth_enabled": AUTH_ENABLED,
+        },
+    )
+
+
+@app.post("/settings")
+async def settings_save(
+    request: Request,
+    dns_servers: str = Form(""),
+):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/login", status_code=303)
+
+    cleaned_lines = []
+    for part in dns_servers.replace(",", "\n").splitlines():
+        item = part.strip()
+        if item and item not in cleaned_lines:
+            cleaned_lines.append(item)
+    cleaned_value = "\n".join(cleaned_lines)
+
+    conn = get_connection()
+    conn.execute(
+        """
+        INSERT INTO settings (key, value) VALUES ('dns_servers', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (cleaned_value,),
+    )
+    conn.commit()
+    conn.close()
+
+    return RedirectResponse(url="/settings?saved=1", status_code=303)
