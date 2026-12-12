@@ -133,7 +133,7 @@
           {% for ip in ips %}
           <tr
             id="ip-{{ ip['ip'] | replace('.', '-') }}"
-            class="row-{{ ip['status'] }} {% if focus_ip == ip['ip'] %}row-focus{% endif %}"
+            class="row-{{ ip['status'] }}{% if focus_ip == ip['ip'] %} row-focus{% endif %}"
           >
             <td><strong>{{ ip['ip'] }}</strong></td>
             <td>
