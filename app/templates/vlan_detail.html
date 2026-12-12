@@ -1,175 +1,72 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="de">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>
-      {% if vlan['vlan_id'] %}VLAN {{ vlan['vlan_id'] }} · {% endif %}{{
-      vlan['name'] }} – ws-ipam
-    </title>
-    <link rel="stylesheet" href="/static/style.css" />
-  </head>
-  <body>
-    <div class="topbar">
-      <div>
-        <div style="margin-bottom: 6px">
-          <a class="btn-link" href="/">← Zurück zur Netzübersicht</a>
-        </div>
-        <h2 style="margin: 0">
-          {% if vlan['vlan_id'] %}VLAN {{ vlan['vlan_id'] }} · {% endif %}{{
-          vlan['name'] }}
-          <span
-            class="sub"
-            style="font-size: 14px; font-weight: 400; margin-left: 8px"
-            >{{ vlan['cidr'] }}</span
-          >
-        </h2>
-        <div class="sub">
-          Auto-Scan alle {{ scan_interval }}s · Offline nach 5 Fehlschlägen
-        </div>
-      </div>
-
-      <div class="subnet-actions">
-        <form method="post" action="/scan/{{ vlan['id'] }}" style="margin: 0">
-          <button type="submit" class="primary">Jetzt scannen</button>
-        </form>
-        {% if auth_enabled %}
-        <form method="post" action="/logout" style="margin: 0">
-          <button type="submit">Logout</button>
-        </form>
-        {% endif %}
-      </div>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ app_title or "ws-ipam" }} - {{ vlan.name }}</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <a href="/" class="brand">{{ app_title or "ws-ipam" }}</a>
+      <span class="badge">{{ vlan.name }} (VLAN {{ vlan.vlan_id }})</span>
+      <span class="muted">{{ vlan.cidr }}</span>
     </div>
-
-    <!-- Farbskala & Status-Zähler -->
-    <div class="subnet-card subnet-card--compact">
-      <div class="legend">
-        <strong>Status:</strong>
-        <span class="badge status-belegt"
-          ><span class="swatch"></span> Belegt: {{ stats['belegt'] }}</span
-        >
-        <span class="badge status-nicht_erreichbar"
-          ><span class="swatch"></span> Nicht erreichbar: {{
-          stats['nicht_erreichbar'] }}</span
-        >
-        <span class="badge status-frei"
-          ><span class="swatch"></span> Frei: {{ stats['frei'] }}</span
-        >
-      </div>
+    <div class="topbar-actions">
+      <a href="/" class="btn">Übersicht</a>
+      <a href="/settings" class="btn">Settings</a>
+      <form method="post" action="/scan/{{ vlan.id }}" class="inline-form">
+        <button type="submit" class="btn btn-primary">Jetzt scannen</button>
+      </form>
     </div>
+  </header>
 
-    <!-- Filter & Suche -->
-    <form class="inline" method="get" action="/vlan/{{ vlan['id'] }}">
-      <strong>Filter:</strong>
+  <main class="container">
+    <form method="get" action="/vlan/{{ vlan.id }}" class="filter-bar">
+      <input type="text" name="q" value="{{ q or '' }}" placeholder="IP, Hostname oder Notiz suchen..." />
       <select name="status">
         <option value="" {% if not status_filter %}selected{% endif %}>Alle Status</option>
         <option value="belegt" {% if status_filter == 'belegt' %}selected{% endif %}>Nur Belegt</option>
         <option value="nicht_erreichbar" {% if status_filter == 'nicht_erreichbar' %}selected{% endif %}>Nur Nicht erreichbar</option>
         <option value="frei" {% if status_filter == 'frei' %}selected{% endif %}>Nur Frei</option>
       </select>
-      <input
-        type="text"
-        name="q"
-        value="{{ query }}"
-        placeholder="Suche nach IP, Hostname oder Notiz..."
-        style="min-width: 240px"
-      />
-      <button type="submit">Filtern</button>
-      {% if status_filter or query or focus_ip %}
-      <a class="btn-link" href="/vlan/{{ vlan['id'] }}">Zurücksetzen</a>
-      {% endif %}
+      <button type="submit" class="btn">Filtern</button>
+      <a href="/vlan/{{ vlan.id }}" class="btn">Zurücksetzen</a>
     </form>
 
-    <!-- Host-Tabelle -->
-    <div class="subnet-card" style="padding: 0; overflow-x: auto">
-      <table class="ip-table">
-        <thead>
-          <tr>
-            <th>IP-Adresse</th>
-            <th>Status</th>
-            <th>Fehlversuche</th>
-            <th>DNS (PTR)</th>
-            <th>Manueller Hostname & Notiz</th>
-            <th>Zuletzt gesehen</th>
-            <th>Freigabe</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for ip in ips %}
-          <tr
-            id="ip-{{ ip['ip'] | replace('.', '-') }}"
-            class="row-{{ ip['status'] }}{% if focus_ip == ip['ip'] %} row-focus{% endif %}"
-          >
-            <td><strong>{{ ip['ip'] }}</strong></td>
-            <td>
-              <span class="badge status-{{ ip['status'] }}"
-                >{{ ip['status'] }}</span
-              >
-            </td>
-            <td>{{ ip['fail_count'] }} / 5</td>
-            <td>{{ ip['dns_hostname'] or '–' }}</td>
-            <td>
-              <form
-                method="post"
-                action="/ips/{{ ip['id'] }}/update"
-                class="ip-edit-form"
-              >
-                <input
-                  type="text"
-                  name="custom_hostname"
-                  value="{{ ip['custom_hostname'] }}"
-                  placeholder="Manueller Hostname"
-                  class="input-hostname"
-                />
-                <input
-                  type="text"
-                  name="note"
-                  value="{{ ip['note'] }}"
-                  placeholder="Notiz zum Host"
-                  class="input-note"
-                />
-                <button type="submit">Speichern</button>
-              </form>
-            </td>
-            <td class="sub">{{ ip['last_seen'] or '–' }}</td>
-            <td>
-              {% if ip['status'] == 'nicht_erreichbar' %}
-              <form
-                method="post"
-                action="/ips/{{ ip['id'] }}/release"
-                style="margin: 0"
-              >
-                <button type="submit" class="release">Freigeben</button>
-              </form>
-              {% else %}
-              <span class="sub">–</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% else %}
-          <tr>
-            <td
-              colspan="7"
-              class="sub"
-              style="padding: 18px; text-align: center"
-            >
-              Keine Einträge für den aktuellen Filter gefunden.
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-
-    {% if focus_ip %}
-    <script>
-      const target = document.getElementById(
-        "ip-{{ focus_ip | replace('.', '-') }}",
-      );
-      if (target) {
-        target.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
-    </script>
-    {% endif %}
-  </body>
+    <table class="ip-table">
+      <thead>
+        <tr>
+          <th>IP-Adresse</th>
+          <th>Status</th>
+          <th>DNS / PTR</th>
+          <th>Host / Notiz</th>
+          <th>Fehlversuche</th>
+          <th>Aktion</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in ips %}
+        <tr id="ip-{{ item.ip | replace('.', '-') }}" class="status-{{ item.status }}">
+          <td><code>{{ item.ip }}</code></td>
+          <td>{{ item.status }}</td>
+          <td>{{ item.dns_hostname or "-" }}</td>
+          <td>{{ item.host_name or item.note or "-" }}</td>
+          <td>{{ item.fail_count }}</td>
+          <td>
+            {% if item.status != "frei" %}
+            <form method="post" action="/ips/{{ item.id }}/release" class="inline-form">
+              <button type="submit" class="btn btn-small">Freigeben</button>
+            </form>
+            {% else %}
+            <span class="muted">-</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </main>
+</body>
 </html>

@@ -1,77 +1,82 @@
+from __future__ import annotations
+
 import asyncio
-import hashlib
-import hmac
+import ipaddress
 import os
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from typing import Any
+
+from fastapi import FastAPI, Form, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
+from starlette import status
+
 from app.database import get_connection, init_db
-from app.scanner import ensure_subnet_ips, scan_all_vlans, scan_vlan
+from app.scanner import (
+    DEFAULT_DNS_SERVERS,
+    ensure_subnet_ips,
+    scan_all_vlans,
+    scan_vlan,
+)
 
-SCAN_INTERVAL = int(os.getenv("SCAN_INTERVAL_SECONDS", "300"))
-AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() in ("1", "true", "yes", "on")
-AUTH_USER = os.getenv("AUTH_USER", "admin")
-AUTH_PASSWORD = os.getenv("AUTH_PASSWORD", "")
-SESSION_SECRET = os.getenv("SESSION_SECRET", "dev-insecure-change-me")
-SESSION_MAX_AGE = int(os.getenv("SESSION_MAX_AGE_SECONDS", "86400"))
-COOKIE_NAME = "ws_ipam_session"
-
-signer = TimestampSigner(SESSION_SECRET)
+BACKGROUND_SCAN_INTERVAL = int(os.getenv("BACKGROUND_SCAN_INTERVAL", "300"))
 
 
-def make_session_token(username: str) -> str:
-    digest = hashlib.sha256(f"{username}:{AUTH_PASSWORD}".encode("utf-8")).hexdigest()[
-        :16
-    ]
-    payload = f"{username}|{digest}".encode("utf-8")
-    return signer.sign(payload).decode("utf-8")
-
-
-def is_authenticated(request: Request) -> bool:
-    if not AUTH_ENABLED:
-        return True
-    token = request.cookies.get(COOKIE_NAME)
-    if not token:
-        return False
+def get_setting(key: str, default: str = "") -> str:
+    conn = get_connection()
     try:
-        raw = signer.unsign(token, max_age=SESSION_MAX_AGE).decode("utf-8")
-        username, digest = raw.split("|", 1)
-        expected_digest = hashlib.sha256(
-            f"{AUTH_USER}:{AUTH_PASSWORD}".encode("utf-8")
-        ).hexdigest()[:16]
-        return hmac.compare_digest(username, AUTH_USER) and hmac.compare_digest(
-            digest, expected_digest
+        row = conn.execute(
+            "SELECT value FROM settings WHERE key = ?", (key,)
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row or row["value"] is None:
+        return default
+    return str(row["value"])
+
+
+def set_setting(key: str, value: str) -> None:
+    conn = get_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO settings (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (key, value),
         )
-    except (BadSignature, SignatureExpired, ValueError):
-        return False
+        conn.commit()
+    finally:
+        conn.close()
 
 
-def verify_credentials(username: str, password: str) -> bool:
-    if not AUTH_PASSWORD:
-        return False
-    user_ok = hmac.compare_digest(username, AUTH_USER)
-    pass_ok = hmac.compare_digest(password, AUTH_PASSWORD)
-    return user_ok and pass_ok
+def get_app_title() -> str:
+    title = get_setting("app_title", "ws-ipam").strip()
+    return title or "ws-ipam"
 
 
-async def background_scanner() -> None:
+async def _background_scanner_loop() -> None:
     while True:
+        await asyncio.sleep(BACKGROUND_SCAN_INTERVAL)
         try:
             await scan_all_vlans()
         except Exception as exc:
-            print(f"[Scanner-Fehler] {exc}")
-        await asyncio.sleep(SCAN_INTERVAL)
+            print(f"[Scanner-Fehler] Hintergrund-Scan fehlgeschlagen: {exc}")
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_: FastAPI):
     init_db()
-    task = asyncio.create_task(background_scanner())
-    yield
-    task.cancel()
+    task = asyncio.create_task(_background_scanner_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="ws-ipam", lifespan=lifespan)
@@ -79,302 +84,240 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates = Jinja2Templates(directory="app/templates")
 
 
-@app.get("/login", response_class=HTMLResponse)
-async def login_page(request: Request):
-    if is_authenticated(request):
-        return RedirectResponse(url="/", status_code=303)
-    return templates.TemplateResponse("login.html", {"request": request, "error": None})
-
-
-@app.post("/login")
-async def login_submit(
-    request: Request,
-    username: str = Form(...),
-    password: str = Form(...),
-):
-    if not verify_credentials(username.strip(), password):
-        return templates.TemplateResponse(
-            "login.html",
-            {"request": request, "error": "Benutzername oder Passwort ist falsch."},
-            status_code=401,
-        )
-
-    response = RedirectResponse(url="/", status_code=303)
-    response.set_cookie(
-        key=COOKIE_NAME,
-        value=make_session_token(AUTH_USER),
-        max_age=SESSION_MAX_AGE,
-        httponly=True,
-        samesite="lax",
-    )
-    return response
-
-
-@app.post("/logout")
-async def logout():
-    response = RedirectResponse(url="/login", status_code=303)
-    response.delete_cookie(key=COOKIE_NAME)
-    return response
-
-
-@app.get("/", response_class=HTMLResponse)
-async def dashboard(request: Request):
-    if not is_authenticated(request):
-        return RedirectResponse(url="/login", status_code=303)
-
+@app.get("/")
+async def index(request: Request) -> Any:
     conn = get_connection()
-    vlans = conn.execute(
-        "SELECT * FROM vlans ORDER BY COALESCE(vlan_id, 9999), name"
-    ).fetchall()
-
-    subnets = []
-    for vlan in vlans:
-        rows = conn.execute(
-            "SELECT * FROM ips WHERE vlan_id = ?",
-            (vlan["id"],),
+    try:
+        vlans_raw = [
+            dict(r)
+            for r in conn.execute("SELECT * FROM vlans ORDER BY vlan_id, id").fetchall()
+        ]
+        ip_stats_raw = conn.execute(
+            """
+            SELECT
+                vlan_id,
+                COUNT(*) AS total_ips,
+                SUM(CASE WHEN status = 'belegt' THEN 1 ELSE 0 END) AS belegt_count,
+                SUM(CASE WHEN status = 'nicht_erreichbar' THEN 1 ELSE 0 END) AS nicht_erreichbar_count,
+                SUM(CASE WHEN status = 'frei' THEN 1 ELSE 0 END) AS frei_count
+            FROM ips
+            GROUP BY vlan_id
+            """
         ).fetchall()
-        rows = sorted(
-            rows, key=lambda r: tuple(int(part) for part in r["ip"].split("."))
-        )
+    finally:
+        conn.close()
 
-        stats = {"frei": 0, "belegt": 0, "nicht_erreichbar": 0}
-        tiles = []
-        for r in rows:
-            st = r["status"] if r["status"] in stats else "frei"
-            stats[st] += 1
-            label = r["custom_hostname"] or r["dns_hostname"] or r["note"] or ""
-            tiles.append(
-                {
-                    "ip": r["ip"],
-                    "last_octet": f".{r['ip'].split('.')[-1]}",
-                    "status": st,
-                    "fail_count": r["fail_count"],
-                    "label": label,
-                }
-            )
-
-        subnets.append(
+    stats_by_vlan = {row["vlan_id"]: dict(row) for row in ip_stats_raw}
+    vlans: list[dict[str, Any]] = []
+    for v in vlans_raw:
+        st = stats_by_vlan.get(v["id"], {})
+        vlans.append(
             {
-                "vlan": vlan,
-                "stats": stats,
-                "tiles": tiles,
+                **v,
+                "total_ips": st.get("total_ips") or 0,
+                "belegt_count": st.get("belegt_count") or 0,
+                "nicht_erreichbar_count": st.get("nicht_erreichbar_count") or 0,
+                "frei_count": st.get("frei_count") or 0,
             }
         )
 
-    conn.close()
     return templates.TemplateResponse(
-        "index.html",
-        {
-            "request": request,
-            "subnets": subnets,
-            "scan_interval": SCAN_INTERVAL,
-            "auth_enabled": AUTH_ENABLED,
-        },
-    )
-
-
-@app.get("/vlan/{vlan_id}", response_class=HTMLResponse)
-async def vlan_detail(
-    request: Request,
-    vlan_id: int,
-    status: str = "",
-    q: str = "",
-    focus_ip: str = "",
-):
-    if not is_authenticated(request):
-        return RedirectResponse(url="/login", status_code=303)
-
-    conn = get_connection()
-    vlan = conn.execute("SELECT * FROM vlans WHERE id = ?", (vlan_id,)).fetchone()
-    if not vlan:
-        conn.close()
-        return RedirectResponse(url="/", status_code=303)
-
-    all_rows = conn.execute(
-        "SELECT * FROM ips WHERE vlan_id = ?",
-        (vlan["id"],),
-    ).fetchall()
-    conn.close()
-
-    all_rows = sorted(
-        all_rows, key=lambda r: tuple(int(part) for part in r["ip"].split("."))
-    )
-
-    stats = {"frei": 0, "belegt": 0, "nicht_erreichbar": 0}
-    for r in all_rows:
-        if r["status"] in stats:
-            stats[r["status"]] += 1
-
-    needle = q.strip().lower()
-    filtered_ips = []
-    for r in all_rows:
-        if status and r["status"] != status:
-            continue
-        if needle:
-            haystack = " ".join(
-                [
-                    r["ip"] or "",
-                    r["dns_hostname"] or "",
-                    r["custom_hostname"] or "",
-                    r["note"] or "",
-                ]
-            ).lower()
-            if needle not in haystack:
-                continue
-        filtered_ips.append(r)
-
-    return templates.TemplateResponse(
-        "vlan_detail.html",
-        {
-            "request": request,
-            "vlan": vlan,
-            "ips": filtered_ips,
-            "stats": stats,
-            "status_filter": status,
-            "query": q,
-            "focus_ip": focus_ip.strip(),
-            "scan_interval": SCAN_INTERVAL,
-            "auth_enabled": AUTH_ENABLED,
+        request=request,
+        name="index.html",
+        context={
+            "app_title": get_app_title(),
+            "vlans": vlans,
         },
     )
 
 
 @app.post("/vlans/add")
 async def add_vlan(
-    request: Request,
     name: str = Form(...),
-    vlan_tag: int | None = Form(None),
+    vlan_id: int = Form(...),
     cidr: str = Form(...),
-):
-    if not is_authenticated(request):
-        return RedirectResponse(url="/login", status_code=303)
+) -> RedirectResponse:
+    clean_name = name.strip()
+    clean_cidr = cidr.strip()
+    if not clean_name or not clean_cidr:
+        raise HTTPException(status_code=400, detail="Name und CIDR sind erforderlich.")
 
+    try:
+        network = ipaddress.ip_network(clean_cidr, strict=False)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Ungültiges CIDR-Netz: {exc}"
+        ) from exc
+
+    normalized_cidr = str(network)
     conn = get_connection()
-    cur = conn.cursor()
-    cur.execute(
-        "INSERT OR IGNORE INTO vlans (name, vlan_id, cidr) VALUES (?, ?, ?)",
-        (name.strip(), vlan_tag, cidr.strip()),
-    )
-    conn.commit()
-    row = cur.execute(
-        "SELECT id, cidr FROM vlans WHERE cidr = ?", (cidr.strip(),)
-    ).fetchone()
-    conn.close()
+    try:
+        cur = conn.execute(
+            "INSERT INTO vlans (name, vlan_id, cidr) VALUES (?, ?, ?)",
+            (clean_name, vlan_id, normalized_cidr),
+        )
+        conn.commit()
+        new_id = cur.lastrowid
+    finally:
+        conn.close()
 
-    if row:
-        ensure_subnet_ips(row["id"], row["cidr"])
-        await scan_vlan(row["id"])
+    if new_id is not None:
+        ensure_subnet_ips(int(new_id), normalized_cidr)
+        await scan_vlan(int(new_id))
 
-    return RedirectResponse(url="/", status_code=303)
+    return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/vlans/{vlan_id}/delete")
+async def delete_vlan(vlan_id: int) -> RedirectResponse:
+    conn = get_connection()
+    try:
+        existing = conn.execute(
+            "SELECT id FROM vlans WHERE id = ?", (vlan_id,)
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="VLAN nicht gefunden.")
+        conn.execute("DELETE FROM ips WHERE vlan_id = ?", (vlan_id,))
+        conn.execute("DELETE FROM vlans WHERE id = ?", (vlan_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @app.post("/scan/{vlan_id}")
-async def trigger_scan(request: Request, vlan_id: int):
-    if not is_authenticated(request):
-        return RedirectResponse(url="/login", status_code=303)
+async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
+    conn = get_connection()
+    try:
+        existing = conn.execute(
+            "SELECT id FROM vlans WHERE id = ?", (vlan_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if not existing:
+        raise HTTPException(status_code=404, detail="VLAN nicht gefunden.")
 
     await scan_vlan(vlan_id)
-    referer = request.headers.get("referer", "")
-    if f"/vlan/{vlan_id}" in referer:
-        return RedirectResponse(url=f"/vlan/{vlan_id}", status_code=303)
-    return RedirectResponse(url="/", status_code=303)
-
-
-@app.post("/ips/{ip_id}/update")
-async def update_ip(
-    request: Request,
-    ip_id: int,
-    custom_hostname: str = Form(""),
-    note: str = Form(""),
-):
-    if not is_authenticated(request):
-        return RedirectResponse(url="/login", status_code=303)
-
-    conn = get_connection()
-    cur = conn.cursor()
-    row = cur.execute("SELECT vlan_id, ip FROM ips WHERE id = ?", (ip_id,)).fetchone()
-    cur.execute(
-        "UPDATE ips SET custom_hostname = ?, note = ? WHERE id = ?",
-        (custom_hostname.strip(), note.strip(), ip_id),
+    referer = request.headers.get("referer")
+    target_url = (
+        f"/vlan/{vlan_id}" if referer and f"/vlan/{vlan_id}" in referer else "/"
     )
-    conn.commit()
-    conn.close()
+    return RedirectResponse(url=target_url, status_code=status.HTTP_303_SEE_OTHER)
 
-    if row:
-        return RedirectResponse(
-            url=f"/vlan/{row['vlan_id']}?focus_ip={row['ip']}", status_code=303
-        )
-    return RedirectResponse(url="/", status_code=303)
+
+@app.post("/scan-all")
+async def trigger_scan_all() -> RedirectResponse:
+    await scan_all_vlans()
+    return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.get("/vlan/{vlan_id}")
+async def vlan_detail(
+    request: Request,
+    vlan_id: int,
+    q: str = Query(default=""),
+    status_filter: str = Query(default="", alias="status"),
+    focus_ip: str = Query(default=""),
+) -> Any:
+    conn = get_connection()
+    try:
+        vlan = conn.execute("SELECT * FROM vlans WHERE id = ?", (vlan_id,)).fetchone()
+        if not vlan:
+            raise HTTPException(status_code=404, detail="VLAN nicht gefunden.")
+
+        sql = "SELECT * FROM ips WHERE vlan_id = ?"
+        params: list[Any] = [vlan_id]
+
+        if status_filter in {"belegt", "nicht_erreichbar", "frei"}:
+            sql += " AND status = ?"
+            params.append(status_filter)
+
+        clean_q = q.strip()
+        if clean_q:
+            sql += " AND (ip LIKE ? OR COALESCE(dns_hostname, '') LIKE ? OR COALESCE(host_name, '') LIKE ? OR COALESCE(note, '') LIKE ?)"
+            like_val = f"%{clean_q}%"
+            params.extend([like_val, like_val, like_val, like_val])
+
+        sql += " ORDER BY id ASC"
+        ips = [dict(r) for r in conn.execute(sql, params).fetchall()]
+    finally:
+        conn.close()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="vlan_detail.html",
+        context={
+            "app_title": get_app_title(),
+            "vlan": dict(vlan),
+            "ips": ips,
+            "q": clean_q,
+            "status_filter": status_filter,
+            "focus_ip": focus_ip.strip(),
+        },
+    )
 
 
 @app.post("/ips/{ip_id}/release")
-async def release_ip(request: Request, ip_id: int):
-    if not is_authenticated(request):
-        return RedirectResponse(url="/login", status_code=303)
-
+async def release_ip(ip_id: int, request: Request) -> RedirectResponse:
     conn = get_connection()
-    cur = conn.cursor()
-    row = cur.execute("SELECT vlan_id, ip FROM ips WHERE id = ?", (ip_id,)).fetchone()
-    cur.execute(
-        "UPDATE ips SET status = 'frei', fail_count = 0 WHERE id = ?",
-        (ip_id,),
-    )
-    conn.commit()
-    conn.close()
-
-    if row:
-        return RedirectResponse(
-            url=f"/vlan/{row['vlan_id']}?focus_ip={row['ip']}", status_code=303
+    try:
+        row = conn.execute(
+            "SELECT id, vlan_id, ip FROM ips WHERE id = ?", (ip_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="IP-Eintrag nicht gefunden.")
+        conn.execute(
+            """
+            UPDATE ips
+            SET status = 'frei', fail_count = 0, host_name = NULL, note = NULL
+            WHERE id = ?
+            """,
+            (ip_id,),
         )
-    return RedirectResponse(url="/", status_code=303)
+        conn.commit()
+    finally:
+        conn.close()
+
+    referer = request.headers.get("referer")
+    if referer and "/vlan/" in referer:
+        return RedirectResponse(url=referer, status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(
+        url=f"/vlan/{row['vlan_id']}?focus_ip={row['ip']}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
 
 
-@app.get("/settings", response_class=HTMLResponse)
-async def settings_page(request: Request, saved: int = 0):
-    if not is_authenticated(request):
-        return RedirectResponse(url="/login", status_code=303)
-
-    conn = get_connection()
-    row = conn.execute(
-        "SELECT value FROM settings WHERE key = 'dns_servers'"
-    ).fetchone()
-    conn.close()
-
+@app.get("/settings")
+async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
+    raw_dns = get_setting("dns_servers", ", ".join(DEFAULT_DNS_SERVERS))
     return templates.TemplateResponse(
-        "settings.html",
-        {
-            "request": request,
-            "dns_servers": row["value"] if row else "",
+        request=request,
+        name="settings.html",
+        context={
+            "app_title": get_app_title(),
+            "dns_servers": raw_dns,
             "saved": bool(saved),
-            "auth_enabled": AUTH_ENABLED,
         },
     )
 
 
 @app.post("/settings")
-async def settings_save(
-    request: Request,
-    dns_servers: str = Form(""),
-):
-    if not is_authenticated(request):
-        return RedirectResponse(url="/login", status_code=303)
+async def save_settings(
+    app_title: str = Form(default="ws-ipam"),
+    dns_servers: str = Form(default=""),
+) -> RedirectResponse:
+    clean_title = app_title.strip() or "ws-ipam"
+    parts = [
+        p.strip()
+        for p in dns_servers.replace(";", ",").replace("\n", ",").split(",")
+        if p.strip()
+    ]
+    clean_dns = ", ".join(parts) if parts else ", ".join(DEFAULT_DNS_SERVERS)
 
-    cleaned_lines = []
-    for part in dns_servers.replace(",", "\n").splitlines():
-        item = part.strip()
-        if item and item not in cleaned_lines:
-            cleaned_lines.append(item)
-    cleaned_value = "\n".join(cleaned_lines)
-
-    conn = get_connection()
-    conn.execute(
-        """
-        INSERT INTO settings (key, value) VALUES ('dns_servers', ?)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value
-        """,
-        (cleaned_value,),
+    set_setting("app_title", clean_title)
+    set_setting("dns_servers", clean_dns)
+    return RedirectResponse(
+        url="/settings?saved=1", status_code=status.HTTP_303_SEE_OTHER
     )
-    conn.commit()
-    conn.close()
-
-    return RedirectResponse(url="/settings?saved=1", status_code=303)

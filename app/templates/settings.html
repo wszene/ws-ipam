@@ -1,75 +1,47 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="de">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Einstellungen – ws-ipam</title>
-    <link rel="stylesheet" href="/static/style.css" />
-  </head>
-  <body>
-    <div class="topbar">
-      <div>
-        <div style="margin-bottom: 6px">
-          <a class="btn-link" href="/">← Zurück zur Netzübersicht</a>
-        </div>
-        <h2 style="margin: 0">Einstellungen</h2>
-        <div class="sub">DNS-Server für Reverse-Lookup (PTR) konfigurieren</div>
-      </div>
-
-      <div class="subnet-actions">
-        {% if auth_enabled %}
-        <form method="post" action="/logout" style="margin: 0">
-          <button type="submit">Logout</button>
-        </form>
-        {% endif %}
-      </div>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ app_title or "ws-ipam" }} - Einstellungen</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <a href="/" class="brand">{{ app_title or "ws-ipam" }}</a>
+      <span class="badge">Einstellungen</span>
     </div>
-
-    <div class="subnet-card">
-      {% if saved %}
-      <div
-        style="
-          margin-bottom: 14px;
-          padding: 10px 12px;
-          border-radius: 6px;
-          background: #173324;
-          color: #8ce99a;
-          border: 1px solid #2b8a3e;
-        "
-      >
-        Einstellungen gespeichert. Beim nächsten Scan werden die eingetragenen
-        DNS-Server verwendet.
-      </div>
-      {% endif %}
-
-      <form method="post" action="/settings">
-        <label
-          for="dns_servers"
-          style="display: block; font-weight: 600; margin-bottom: 6px"
-        >
-          DNS-Server (ein Server pro Zeile oder kommagetrennt, in
-          Abfragereihenfolge)
-        </label>
-        <textarea
-          id="dns_servers"
-          name="dns_servers"
-          rows="5"
-          placeholder="192.168.5.1&#10;192.168.5.2"
-          style="
-            width: 100%;
-            max-width: 460px;
-            padding: 10px;
-            border-radius: 6px;
-            font-family: monospace;
-          "
-        >
-{{ dns_servers }}</textarea
-        >
-        <div class="sub" style="margin-top: 6px; margin-bottom: 14px">
-          Leer lassen, um den Standard-DNS-Resolver des Containers zu nutzen.
-        </div>
-        <button type="submit" class="primary">Speichern</button>
-      </form>
+    <div class="topbar-actions">
+      <a href="/" class="btn">Übersicht</a>
     </div>
-  </body>
+  </header>
+
+  <main class="container">
+    {% if saved %}
+    <div class="alert alert-success">Einstellungen gespeichert.</div>
+    {% endif %}
+
+    <form method="post" action="/settings" class="card settings-form">
+      <label for="app_title">Toolname</label>
+      <input
+        id="app_title"
+        name="app_title"
+        type="text"
+        value="{{ app_title or 'ws-ipam' }}"
+        placeholder="ws-ipam"
+      />
+
+      <label for="dns_servers">DNS-Server (komma- oder zeilengetrennt)</label>
+      <textarea
+        id="dns_servers"
+        name="dns_servers"
+        rows="3"
+        placeholder="192.168.5.1, 1.1.1.1"
+      >{{ dns_servers or "" }}</textarea>
+
+      <button type="submit" class="btn btn-primary">Speichern</button>
+    </form>
+  </main>
+</body>
 </html>

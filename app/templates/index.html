@@ -1,118 +1,84 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="de">
-  <head>
-    <meta charset="UTF-8" />
-    <title>ws-ipam – Netzübersicht</title>
-    <link rel="stylesheet" href="/static/style.css" />
-  </head>
-  <body>
-    <div class="topbar">
-      <div>
-        <h2 style="margin: 0">ws-ipam – Netz-Übersicht</h2>
-        <div class="sub">
-          Auto-Scan alle {{ scan_interval }}s · Offline nach 5 Fehlschlägen
-        </div>
-      </div>
-
-      <div class="subnet-actions">
-        <a class="btn-link" href="/settings">Settings</a>
-        {% if auth_enabled %}
-        <form method="post" action="/logout" style="margin: 0">
-          <button type="submit">Logout</button>
-        </form>
-        {% endif %}
-      </div>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ app_title or "ws-ipam" }} - Übersicht</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <a href="/" class="brand">{{ app_title or "ws-ipam" }}</a>
+      <span class="badge">VLAN-Übersicht</span>
     </div>
-
-    <!-- Neues Netz hinzufügen -->
-    <form class="inline" method="post" action="/vlans/add">
-      <strong>Neues Netz anlegen:</strong>
-      <input
-        type="text"
-        name="name"
-        placeholder="Name (z.B. Server / IoT)"
-        required
-      />
-      <input type="number" name="vlan_tag" placeholder="VLAN-ID (optional)" />
-      <input
-        type="text"
-        name="cidr"
-        placeholder="Subnetz (z.B. 192.168.10.0/24)"
-        required
-      />
-      <button type="submit" class="primary">Hinzufügen & Scannen</button>
-    </form>
-
-    <!-- Farbskala / Legende -->
-    <div class="subnet-card subnet-card--compact">
-      <div class="legend">
-        <strong>Farbskala:</strong>
-        <span class="badge status-belegt"
-          ><span class="swatch"></span> Belegt (Antwort auf Ping)</span
-        >
-        <span class="badge status-nicht_erreichbar"
-          ><span class="swatch"></span> Nicht erreichbar (5x fehlgeschlagen –
-          manuell freigeben)</span
-        >
-        <span class="badge status-frei"><span class="swatch"></span> Frei</span>
-      </div>
+    <div class="topbar-actions">
+      <a href="/settings" class="btn">Settings</a>
+      <form method="post" action="/scan-all" class="inline-form">
+        <button type="submit" class="btn btn-primary">Alle Netze scannen</button>
+      </form>
     </div>
+  </header>
 
-    <!-- Übersicht je Netz -->
-    {% for item in subnets %}
-    <div class="subnet-card">
-      <div class="subnet-header">
-        <div>
-          <a class="subnet-title" href="/vlan/{{ item.vlan['id'] }}">
-            {% if item.vlan['vlan_id'] %}VLAN {{ item.vlan['vlan_id'] }} · {%
-            endif %}{{ item.vlan['name'] }}
-          </a>
-          <span class="sub" style="margin-left: 8px"
-            >{{ item.vlan['cidr'] }}</span
-          >
-        </div>
+  <main class="container">
+    <section class="card">
+      <h2>Neues VLAN anlegen</h2>
+      <form method="post" action="/vlans/add" class="form-grid">
+        <input type="text" name="name" placeholder="Name (z. B. 050-Clients)" required />
+        <input type="number" name="vlan_id" min="1" max="4094" placeholder="VLAN-ID (z. B. 50)" required />
+        <input type="text" name="cidr" placeholder="Subnetz (z. B. 192.168.50.0/24)" required />
+        <button type="submit" class="btn btn-primary">VLAN hinzufügen</button>
+      </form>
+    </section>
 
-        <div class="subnet-actions">
-          <span class="badge status-belegt"
-            >Belegt: {{ item.stats['belegt'] }}</span
-          >
-          <span class="badge status-nicht_erreichbar"
-            >Nicht erreichbar: {{ item.stats['nicht_erreichbar'] }}</span
-          >
-          <span class="badge status-frei">Frei: {{ item.stats['frei'] }}</span>
-
-          <form
-            method="post"
-            action="/scan/{{ item.vlan['id'] }}"
-            style="margin: 0"
-          >
-            <button type="submit">Scannen</button>
-          </form>
-          <a class="btn-link" href="/vlan/{{ item.vlan['id'] }}"
-            >Details & Notizen</a
-          >
-        </div>
-      </div>
-
-      <div class="ip-grid">
-        {% for host in item.tiles %}
-        <a
-          class="ip-tile tile-{{ host.status }}"
-          href="/vlan/{{ item.vlan['id'] }}?focus_ip={{ host.ip }}"
-          title="{{ host.ip }} | Status: {{ host.status }}{% if host.label %} | {{ host.label }}{% endif %}{% if host.fail_count > 0 %} | Fails: {{ host.fail_count }}/5{% endif %}"
-        >
-          {{ host.last_octet }}
-        </a>
-        {% endfor %}
-      </div>
-    </div>
-    {% else %}
-    <div class="subnet-card">
-      <div class="sub">
-        Noch keine Netze angelegt. Lege oben dein erstes Subnetz an, um es zu
-        scannen.
-      </div>
-    </div>
-    {% endfor %}
-  </body>
+    <section class="card">
+      <h2>Vorhandene VLANs</h2>
+      <table class="ip-table">
+        <thead>
+          <tr>
+            <th>VLAN-ID</th>
+            <th>Name</th>
+            <th>Subnetz</th>
+            <th>Belegt</th>
+            <th>Nicht erreichbar</th>
+            <th>Frei</th>
+            <th>Gesamt</th>
+            <th>Aktionen</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in vlans %}
+          <tr>
+            <td><code>{{ v.vlan_id }}</code></td>
+            <td><a href="/vlan/{{ v.id }}">{{ v.name }}</a></td>
+            <td><code>{{ v.cidr }}</code></td>
+            <td>{{ v.belegt_count }}</td>
+            <td>{{ v.nicht_erreichbar_count }}</td>
+            <td>{{ v.frei_count }}</td>
+            <td>{{ v.total_ips }}</td>
+            <td class="actions-cell">
+              <a href="/vlan/{{ v.id }}" class="btn btn-small">Details</a>
+              <form method="post" action="/scan/{{ v.id }}" class="inline-form">
+                <button type="submit" class="btn btn-small">Scannen</button>
+              </form>
+              <form
+                method="post"
+                action="/vlans/{{ v.id }}/delete"
+                class="inline-form"
+                onsubmit="return confirm('VLAN {{ v.name }} (VLAN {{ v.vlan_id }}, {{ v.cidr }}) und alle zugehörigen IP-Einträge wirklich löschen?');"
+              >
+                <button type="submit" class="btn btn-small btn-danger">Löschen</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="8" class="muted">Noch keine VLANs angelegt.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </main>
+</body>
 </html>
