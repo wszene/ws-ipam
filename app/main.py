@@ -92,32 +92,37 @@ async def index(request: Request) -> Any:
             dict(r)
             for r in conn.execute("SELECT * FROM vlans ORDER BY vlan_id, id").fetchall()
         ]
-        ip_stats_raw = conn.execute(
-            """
-            SELECT
-                vlan_id,
-                COUNT(*) AS total_ips,
-                SUM(CASE WHEN status = 'belegt' THEN 1 ELSE 0 END) AS belegt_count,
-                SUM(CASE WHEN status = 'nicht_erreichbar' THEN 1 ELSE 0 END) AS nicht_erreichbar_count,
-                SUM(CASE WHEN status = 'frei' THEN 1 ELSE 0 END) AS frei_count
-            FROM ips
-            GROUP BY vlan_id
-            """
-        ).fetchall()
+        ips_raw = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, vlan_id, ip, status, dns_hostname, host_name, note, fail_count FROM ips ORDER BY id ASC"
+            ).fetchall()
+        ]
     finally:
         conn.close()
 
-    stats_by_vlan = {row["vlan_id"]: dict(row) for row in ip_stats_raw}
+    ips_by_vlan: dict[int, list[dict[str, Any]]] = {}
+    for item in ips_raw:
+        vid = item["vlan_id"]
+        last_octet = item["ip"].split(".")[-1] if "." in item["ip"] else item["ip"]
+        ips_by_vlan.setdefault(vid, []).append({**item, "last_octet": last_octet})
+
     vlans: list[dict[str, Any]] = []
     for v in vlans_raw:
-        st = stats_by_vlan.get(v["id"], {})
+        v_ips = ips_by_vlan.get(v["id"], [])
+        belegt_count = sum(1 for x in v_ips if x["status"] == "belegt")
+        nicht_erreichbar_count = sum(
+            1 for x in v_ips if x["status"] == "nicht_erreichbar"
+        )
+        frei_count = sum(1 for x in v_ips if x["status"] == "frei")
         vlans.append(
             {
                 **v,
-                "total_ips": st.get("total_ips") or 0,
-                "belegt_count": st.get("belegt_count") or 0,
-                "nicht_erreichbar_count": st.get("nicht_erreichbar_count") or 0,
-                "frei_count": st.get("frei_count") or 0,
+                "ips": v_ips,
+                "total_ips": len(v_ips),
+                "belegt_count": belegt_count,
+                "nicht_erreichbar_count": nicht_erreichbar_count,
+                "frei_count": frei_count,
             }
         )
 

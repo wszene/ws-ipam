@@ -8,33 +8,39 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="topbar-left">
-      <a href="/" class="brand">{{ app_title or "ws-ipam" }}</a>
-      <span class="badge">{{ vlan.name }} (VLAN {{ vlan.vlan_id }})</span>
-      <span class="muted">{{ vlan.cidr }}</span>
+    <div>
+      <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
+      <span class="sub">{{ vlan.name }} (VLAN {{ vlan.vlan_id }}) &middot; {{ vlan.cidr }}</span>
     </div>
-    <div class="topbar-actions">
-      <a href="/" class="btn">Übersicht</a>
-      <a href="/settings" class="btn">Settings</a>
-      <form method="post" action="/scan/{{ vlan.id }}" class="inline-form">
-        <button type="submit" class="btn btn-primary">Jetzt scannen</button>
+
+    <div class="legend">
+      <span class="badge status-belegt"><span class="swatch"></span>Belegt</span>
+      <span class="badge status-nicht_erreichbar"><span class="swatch"></span>Nicht erreichbar</span>
+      <span class="badge status-frei"><span class="swatch"></span>Frei</span>
+    </div>
+
+    <div class="subnet-actions">
+      <a href="/" class="btn-link">Übersicht</a>
+      <a href="/settings" class="btn-link">Settings</a>
+      <form method="post" action="/scan/{{ vlan.id }}" style="display: inline; margin: 0;">
+        <button type="submit" class="primary">Jetzt scannen</button>
       </form>
     </div>
   </header>
 
-  <main class="container">
-    <form method="get" action="/vlan/{{ vlan.id }}" class="filter-bar">
-      <input type="text" name="q" value="{{ q or '' }}" placeholder="IP, Hostname oder Notiz suchen..." />
-      <select name="status">
-        <option value="" {% if not status_filter %}selected{% endif %}>Alle Status</option>
-        <option value="belegt" {% if status_filter == 'belegt' %}selected{% endif %}>Nur Belegt</option>
-        <option value="nicht_erreichbar" {% if status_filter == 'nicht_erreichbar' %}selected{% endif %}>Nur Nicht erreichbar</option>
-        <option value="frei" {% if status_filter == 'frei' %}selected{% endif %}>Nur Frei</option>
-      </select>
-      <button type="submit" class="btn">Filtern</button>
-      <a href="/vlan/{{ vlan.id }}" class="btn">Zurücksetzen</a>
-    </form>
+  <form method="get" action="/vlan/{{ vlan.id }}" class="inline">
+    <input type="text" name="q" value="{{ q or '' }}" placeholder="IP, Hostname oder Notiz suchen..." />
+    <select name="status">
+      <option value="" {% if not status_filter %}selected{% endif %}>Alle Status</option>
+      <option value="belegt" {% if status_filter == 'belegt' %}selected{% endif %}>Nur Belegt</option>
+      <option value="nicht_erreichbar" {% if status_filter == 'nicht_erreichbar' %}selected{% endif %}>Nur Nicht erreichbar</option>
+      <option value="frei" {% if status_filter == 'frei' %}selected{% endif %}>Nur Frei</option>
+    </select>
+    <button type="submit">Filtern</button>
+    <a href="/vlan/{{ vlan.id }}" class="btn-link">Zurücksetzen</a>
+  </form>
 
+  <section class="subnet-card">
     <table class="ip-table">
       <thead>
         <tr>
@@ -48,25 +54,31 @@
       </thead>
       <tbody>
         {% for item in ips %}
-        <tr id="ip-{{ item.ip | replace('.', '-') }}" class="status-{{ item.status }}">
+        <tr id="ip-{{ item.ip | replace('.', '-') }}" class="row-{{ item.status }}{% if focus_ip and focus_ip == item.ip %} row-focus{% endif %}">
           <td><code>{{ item.ip }}</code></td>
-          <td>{{ item.status }}</td>
+          <td>
+            <span class="badge status-{{ item.status }}"><span class="swatch"></span>{{ item.status }}</span>
+          </td>
           <td>{{ item.dns_hostname or "-" }}</td>
           <td>{{ item.host_name or item.note or "-" }}</td>
           <td>{{ item.fail_count }}</td>
           <td>
             {% if item.status != "frei" %}
-            <form method="post" action="/ips/{{ item.id }}/release" class="inline-form">
-              <button type="submit" class="btn btn-small">Freigeben</button>
+            <form method="post" action="/ips/{{ item.id }}/release" style="display: inline; margin: 0;">
+              <button type="submit" class="release">Freigeben</button>
             </form>
             {% else %}
-            <span class="muted">-</span>
+            <span class="sub">-</span>
             {% endif %}
           </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" class="sub">Keine passenden IP-Einträge gefunden.</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
-  </main>
+  </section>
 </body>
 </html>

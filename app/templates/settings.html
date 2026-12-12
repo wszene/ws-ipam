@@ -8,40 +8,51 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="topbar-left">
-      <a href="/" class="brand">{{ app_title or "ws-ipam" }}</a>
-      <span class="badge">Einstellungen</span>
+    <div>
+      <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
+      <span class="sub">Einstellungen</span>
     </div>
-    <div class="topbar-actions">
-      <a href="/" class="btn">Übersicht</a>
+
+    <div class="subnet-actions">
+      <a href="/" class="btn-link">Übersicht</a>
     </div>
   </header>
 
-  <main class="container">
-    {% if saved %}
-    <div class="alert alert-success">Einstellungen gespeichert.</div>
-    {% endif %}
+  {% if saved %}
+  <div class="subnet-card subnet-card--compact" style="border-color: #22c55e; color: #4ade80;">
+    Einstellungen gespeichert.
+  </div>
+  {% endif %}
 
-    <form method="post" action="/settings" class="card settings-form">
-      <label for="app_title">Toolname</label>
-      <input
-        id="app_title"
-        name="app_title"
-        type="text"
-        value="{{ app_title or 'ws-ipam' }}"
-        placeholder="ws-ipam"
-      />
+  <section class="subnet-card">
+    <form method="post" action="/settings" class="inline" style="background: none; border: none; padding: 0; margin: 0; flex-direction: column; align-items: stretch; gap: 12px;">
+      <div>
+        <label for="app_title" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Toolname</label>
+        <input
+          id="app_title"
+          name="app_title"
+          type="text"
+          value="{{ app_title or 'ws-ipam' }}"
+          placeholder="ws-ipam"
+          style="width: 100%; max-width: 420px;"
+        />
+      </div>
 
-      <label for="dns_servers">DNS-Server (komma- oder zeilengetrennt)</label>
-      <textarea
-        id="dns_servers"
-        name="dns_servers"
-        rows="3"
-        placeholder="192.168.5.1, 1.1.1.1"
-      >{{ dns_servers or "" }}</textarea>
+      <div>
+        <label for="dns_servers" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">DNS-Server (komma- oder zeilengetrennt)</label>
+        <textarea
+          id="dns_servers"
+          name="dns_servers"
+          rows="3"
+          placeholder="192.168.5.1, 1.1.1.1"
+          style="width: 100%; max-width: 420px; padding: 7px 10px; border-radius: 5px; border: 1px solid #444; background: #141414; color: #fff; font-size: 13px;"
+        >{{ dns_servers or "" }}</textarea>
+      </div>
 
-      <button type="submit" class="btn btn-primary">Speichern</button>
+      <div>
+        <button type="submit" class="primary">Speichern</button>
+      </div>
     </form>
-  </main>
+  </section>
 </body>
 </html>
