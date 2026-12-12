@@ -62,45 +62,10 @@
     <form class="inline" method="get" action="/vlan/{{ vlan['id'] }}">
       <strong>Filter:</strong>
       <select name="status">
-        <option value="" {% if not status_filter %}selected{% endif %}>
-          Alle Status
-        </option>
-        <option
-          value="belegt"
-          {%
-          if
-          status_filter=""
-          ="belegt"
-          %}selected{%
-          endif
-          %}
-        >
-          Nur Belegt
-        </option>
-        <option
-          value="nicht_erreichbar"
-          {%
-          if
-          status_filter=""
-          ="nicht_erreichbar"
-          %}selected{%
-          endif
-          %}
-        >
-          Nur Nicht erreichbar
-        </option>
-        <option
-          value="frei"
-          {%
-          if
-          status_filter=""
-          ="frei"
-          %}selected{%
-          endif
-          %}
-        >
-          Nur Frei
-        </option>
+        <option value="" {% if not status_filter %}selected{% endif %}>Alle Status</option>
+        <option value="belegt" {% if status_filter == '\''belegt'\'' %}selected{% endif %}>Nur Belegt</option>
+        <option value="nicht_erreichbar" {% if status_filter == '\''nicht_erreichbar'\'' %}selected{% endif %}>Nur Nicht erreichbar</option>
+        <option value="frei" {% if status_filter == '\''frei'\'' %}selected{% endif %}>Nur Frei</option>
       </select>
       <input
         type="text"
