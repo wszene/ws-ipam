@@ -95,7 +95,7 @@ async def index(request: Request) -> Any:
         ips_raw = [
             dict(r)
             for r in conn.execute(
-                "SELECT id, vlan_id, ip, status, dns_hostname, host_name, note, fail_count FROM ips ORDER BY id ASC"
+                "SELECT id, vlan_id, ip, status, dns_hostname, fail_count FROM ips ORDER BY id ASC"
             ).fetchall()
         ]
     finally:
@@ -241,9 +241,9 @@ async def vlan_detail(
 
         clean_q = q.strip()
         if clean_q:
-            sql += " AND (ip LIKE ? OR COALESCE(dns_hostname, '') LIKE ? OR COALESCE(host_name, '') LIKE ? OR COALESCE(note, '') LIKE ?)"
+            sql += " AND (ip LIKE ? OR COALESCE(dns_hostname, '') LIKE ?)"
             like_val = f"%{clean_q}%"
-            params.extend([like_val, like_val, like_val, like_val])
+            params.extend([like_val, like_val])
 
         sql += " ORDER BY id ASC"
         ips = [dict(r) for r in conn.execute(sql, params).fetchall()]
@@ -276,7 +276,7 @@ async def release_ip(ip_id: int, request: Request) -> RedirectResponse:
         conn.execute(
             """
             UPDATE ips
-            SET status = 'frei', fail_count = 0, host_name = NULL, note = NULL
+            SET status = 'frei', fail_count = 0
             WHERE id = ?
             """,
             (ip_id,),
