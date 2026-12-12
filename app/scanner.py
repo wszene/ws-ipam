@@ -100,7 +100,7 @@ def _query_ptr_udp(ip_str: str, dns_server: str, timeout: float = 1.0) -> str:
     if len(resp) < 12:
         return ""
 
-    resp_id, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", resp[:12])
+    resp_id, _, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", resp[:12])
     if resp_id != txid or ancount == 0:
         return ""
 
@@ -140,3 +140,99 @@ async def resolve_ptr(ip_str: str, dns_servers: list[str]) -> str:
         return host or ""
     except OSError:
         return ""
+
+
+def ensure_subnet_ips(vlan_id: int, cidr: str) -> None:
+    try:
+        network = ipaddress.ip_network(cidr, strict=False)
+    except ValueError:
+        return
+
+    hosts = [str(ip) for ip in network.hosts()]
+    if not hosts and network.num_addresses == 1:
+        hosts = [str(network.network_address)]
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.executemany(
+        "INSERT OR IGNORE INTO ips (vlan_id, ip) VALUES (?, ?)",
+        [(vlan_id, ip_str) for ip_str in hosts],
+    )
+    conn.commit()
+    conn.close()
+
+
+async def _ping_one(ip_str: str, sem: asyncio.Semaphore) -> tuple[str, bool]:
+    async with sem:
+        try:
+            res = await async_ping(
+                ip_str, count=1, timeout=PING_TIMEOUT, privileged=False
+            )
+            return ip_str, bool(res.is_alive)
+        except Exception:
+            return ip_str, False
+
+
+async def scan_vlan(vlan_id: int) -> None:
+    conn = get_connection()
+    vlan = conn.execute("SELECT * FROM vlans WHERE id = ?", (vlan_id,)).fetchone()
+    if not vlan:
+        conn.close()
+        return
+
+    ensure_subnet_ips(vlan["id"], vlan["cidr"])
+    rows = conn.execute(
+        "SELECT * FROM ips WHERE vlan_id = ?",
+        (vlan["id"],),
+    ).fetchall()
+    conn.close()
+
+    if not rows:
+        return
+
+    dns_servers = get_configured_dns_servers()
+    sem = asyncio.Semaphore(PING_CONCURRENCY)
+    ping_results = dict(await asyncio.gather(*[_ping_one(r["ip"], sem) for r in rows]))
+
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    updates = []
+
+    for r in rows:
+        ip_str = r["ip"]
+        alive = ping_results.get(ip_str, False)
+        ptr_name = await resolve_ptr(ip_str, dns_servers)
+        new_dns = ptr_name if ptr_name else (r["dns_hostname"] or "")
+
+        if alive:
+            updates.append(("belegt", 0, new_dns, now_str, r["id"]))
+        else:
+            fails = (r["fail_count"] or 0) + 1
+            if r["status"] == "belegt":
+                new_status = "nicht_erreichbar" if fails >= MAX_FAILS else "belegt"
+            elif r["status"] == "nicht_erreichbar":
+                new_status = "nicht_erreichbar"
+            else:
+                new_status = "frei"
+                fails = 0
+            updates.append((new_status, fails, new_dns, r["last_seen"], r["id"]))
+
+    conn = get_connection()
+    conn.executemany(
+        """
+        UPDATE ips
+        SET status = ?, fail_count = ?, dns_hostname = ?, last_seen = ?
+        WHERE id = ?
+        """,
+        updates,
+    )
+    conn.commit()
+    conn.close()
+
+
+async def scan_all_vlans() -> None:
+    conn = get_connection()
+    vlans = conn.execute("SELECT id FROM vlans").fetchall()
+    conn.close()
+
+    for v in vlans:
+        await scan_vlan(v["id"])
