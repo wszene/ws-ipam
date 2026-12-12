@@ -18,14 +18,20 @@ Schlankes, selbst gehostetes IPAM (IP Address Management) für VLAN-übergreifen
 ```text
 ws-ipam/
 ├── app/
+│   ├── static/
+│   │   └── style.css
+│   ├── templates/
+│   │   ├── index.html
+│   │   ├── login.html
+│   │   └── vlan_detail.html
 │   ├── __init__.py
-│   ├── main.py          # FastAPI-App, Hintergrund-Scanner & Routen
-│   ├── database.py      # SQLite-Verbindung & Schema (vlans, ips)
-│   ├── scanner.py       # Asynchroner ICMP-Ping & DNS-Lookup
-│   └── templates/
-│       └── index.html   # Weboberfläche
-├── data/                # Persistente SQLite-Datenbank (ipam.db)
+│   ├── database.py
+│   ├── main.py
+│   └── scanner.py
+├── data/
 ├── Dockerfile
 ├── docker-compose.yml
 ├── requirements.txt
-└── README.md
+├── README.md
+├── LICENSE
+└── .gitignore

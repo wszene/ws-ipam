@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Login – ws-ipam</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body class="login-page">
+    <div class="login-card">
+      <h2 style="margin: 0 0 6px 0">ws-ipam</h2>
+      <div class="sub" style="margin-bottom: 18px">
+        Bitte anmelden, um auf das IPAM zuzugreifen.
+      </div>
+
+      {% if error %}
+      <div class="error">{{ error }}</div>
+      {% endif %}
+
+      <form method="post" action="/login">
+        <label for="username">Benutzername</label>
+        <input
+          id="username"
+          type="text"
+          name="username"
+          autocomplete="username"
+          required
+          autofocus
+        />
+
+        <label for="password">Passwort</label>
+        <input
+          id="password"
+          type="password"
+          name="password"
+          autocomplete="current-password"
+          required
+        />
+
+        <button type="submit" class="primary">Einloggen</button>
+      </form>
+    </div>
+  </body>
+</html>

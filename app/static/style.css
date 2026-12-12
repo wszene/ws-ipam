@@ -1,0 +1,337 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+  background: #141414;
+  color: #eee;
+  margin: 0;
+  padding: 20px;
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.sub {
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+/* Farbskala & Badges */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.status-belegt {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+  border: 1px solid #22c55e;
+}
+.status-belegt .swatch {
+  background: #22c55e;
+}
+
+.status-nicht_erreichbar {
+  background: rgba(239, 68, 68, 0.22);
+  color: #f87171;
+  border: 1px solid #ef4444;
+}
+.status-nicht_erreichbar .swatch {
+  background: #ef4444;
+}
+
+.status-frei {
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border: 1px solid #64748b;
+}
+.status-frei .swatch {
+  background: #475569;
+}
+
+/* Formulare & Buttons */
+form.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  background: #1c1c1c;
+  border: 1px solid #2c2c2c;
+  padding: 12px 14px;
+  border-radius: 8px;
+  margin-bottom: 22px;
+}
+
+input,
+button {
+  padding: 7px 10px;
+  border-radius: 5px;
+  border: 1px solid #444;
+  background: #141414;
+  color: #fff;
+  font-size: 13px;
+}
+
+button {
+  cursor: pointer;
+  background: #2c2f42;
+  border-color: #555;
+}
+
+button:hover {
+  background: #3b3f58;
+}
+
+button.primary {
+  background: #7b1010;
+  border-color: #d3a72a;
+  font-weight: 600;
+}
+
+button.primary:hover {
+  background: #961414;
+}
+
+.btn-link {
+  display: inline-block;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: #242636;
+  border: 1px solid #454966;
+  color: #eee;
+  text-decoration: none;
+  font-size: 12px;
+}
+
+.btn-link:hover {
+  background: #32364d;
+}
+
+/* Netz-Karten & Kachel-Matrix */
+.subnet-card {
+  background: #1a1a1a;
+  border: 1px solid #2b2b2b;
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 20px;
+}
+
+.subnet-card--compact {
+  padding: 12px 16px;
+}
+
+.subnet-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.subnet-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  text-decoration: none;
+}
+
+.subnet-title:hover {
+  color: #d3a72a;
+}
+
+.subnet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.ip-tile {
+  height: 24px;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition:
+    transform 0.08s ease,
+    border-color 0.08s ease;
+}
+
+.ip-tile:hover {
+  transform: scale(1.12);
+  border-color: #ffffff;
+  z-index: 2;
+}
+
+.tile-belegt {
+  background: #16a34a;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.tile-nicht_erreichbar {
+  background: #dc2626;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.tile-frei {
+  background: #242629;
+  color: #9ca3af;
+  border-color: #32353a;
+}
+
+/* Login-Ansicht */
+.login-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 20px;
+}
+
+.login-card {
+  background: #1b1b1b;
+  border: 1px solid #2e2e2e;
+  border-radius: 10px;
+  padding: 28px;
+  width: 100%;
+  max-width: 360px;
+}
+
+.login-card label {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 6px;
+  color: #cbd5e1;
+}
+
+.login-card input {
+  width: 100%;
+  padding: 9px 11px;
+  margin-bottom: 14px;
+}
+
+.login-card button {
+  width: 100%;
+  padding: 10px;
+}
+
+.error {
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid #ef4444;
+  color: #fca5a5;
+  padding: 9px 11px;
+  border-radius: 6px;
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+select {
+  padding: 7px 10px;
+  border-radius: 5px;
+  border: 1px solid #444;
+  background: #141414;
+  color: #fff;
+  font-size: 13px;
+}
+
+button.release {
+  background: #7b1010;
+  border-color: #d3a72a;
+  font-weight: 600;
+}
+
+button.release:hover {
+  background: #961414;
+}
+
+.ip-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ip-table th,
+.ip-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #2a2a2a;
+  text-align: left;
+  font-size: 13px;
+  vertical-align: middle;
+}
+
+.ip-table th {
+  background: #202020;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.ip-table tr.row-belegt {
+  background: rgba(34, 197, 94, 0.05);
+}
+
+.ip-table tr.row-nicht_erreichbar {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.ip-table tr.row-focus {
+  outline: 2px solid #d3a72a;
+  background: rgba(211, 167, 42, 0.14);
+}
+
+.ip-edit-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+.input-hostname {
+  width: 150px;
+}
+
+.input-note {
+  width: 220px;
+}

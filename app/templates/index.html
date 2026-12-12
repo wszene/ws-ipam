@@ -2,169 +2,31 @@
 <html lang="de">
   <head>
     <meta charset="UTF-8" />
-    <title>ws-ipam</title>
-    <style>
-      body {
-        font-family: system-ui, sans-serif;
-        background: #141414;
-        color: #eee;
-        margin: 0;
-        padding: 20px;
-      }
-      .topbar {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 20px;
-      }
-      .vlan-tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-      }
-      .tab {
-        padding: 8px 14px;
-        border-radius: 6px;
-        background: #242424;
-        color: #ddd;
-        text-decoration: none;
-        border: 1px solid #383838;
-      }
-      .tab.active {
-        background: #7b1010;
-        border-color: #d3a72a;
-        color: #fff;
-        font-weight: 600;
-      }
-      .stats {
-        display: flex;
-        gap: 14px;
-        margin-bottom: 16px;
-        font-size: 14px;
-      }
-      .badge {
-        padding: 4px 10px;
-        border-radius: 999px;
-        font-weight: 600;
-      }
-      .status-belegt {
-        background: rgba(34, 197, 94, 0.18);
-        color: #4ade80;
-        border: 1px solid #22c55e;
-      }
-      .status-nicht_erreichbar {
-        background: rgba(239, 68, 68, 0.22);
-        color: #f87171;
-        border: 1px solid #ef4444;
-      }
-      .status-frei {
-        background: rgba(148, 163, 184, 0.14);
-        color: #cbd5e1;
-        border: 1px solid #64748b;
-      }
-      form.inline {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        align-items: center;
-        background: #1e1e1e;
-        padding: 12px;
-        border-radius: 8px;
-        margin-bottom: 20px;
-      }
-      input,
-      button {
-        padding: 6px 10px;
-        border-radius: 5px;
-        border: 1px solid #444;
-        background: #141414;
-        color: #fff;
-      }
-      button {
-        cursor: pointer;
-        background: #2c2f42;
-        border-color: #555;
-      }
-      button:hover {
-        background: #3b3f58;
-      }
-      button.release {
-        background: #7b1010;
-        border-color: #d3a72a;
-      }
-      table {
-        width: 100%;
-        border-collapse: collapse;
-        background: #1b1b1b;
-      }
-      th,
-      td {
-        padding: 8px 10px;
-        border-bottom: 1px solid #2c2c2c;
-        text-align: left;
-        font-size: 14px;
-      }
-      tr.row-belegt {
-        background: rgba(34, 197, 94, 0.06);
-      }
-      tr.row-nicht_erreichbar {
-        background: rgba(239, 68, 68, 0.1);
-      }
-      tr.row-frei {
-        background: transparent;
-      }
-      .sub {
-        color: #9ca3af;
-        font-size: 12px;
-      }
-    </style>
+    <title>ws-ipam – Netzübersicht</title>
+    <link rel="stylesheet" href="/static/style.css" />
   </head>
   <body>
     <div class="topbar">
       <div>
-        <h2 style="margin: 0">ws-ipam</h2>
+        <h2 style="margin: 0">ws-ipam · Netzübersicht</h2>
         <div class="sub">
-          Auto-Scan alle {{ scan_interval }}s · Offline-Schwelle: 5x
+          Auto-Scan alle {{ scan_interval }}s · Offline nach 5 Fehlschlägen
         </div>
       </div>
-      {% if selected_vlan %}
-      <form
-        method="post"
-        action="/scan/{{ selected_vlan['id'] }}"
-        style="margin: 0"
-      >
-        <button type="submit">
-          Jetzt scannen ({{ selected_vlan['cidr'] }})
-        </button>
+      {% if auth_enabled %}
+      <form method="post" action="/logout" style="margin: 0">
+        <button type="submit">Logout</button>
       </form>
       {% endif %}
     </div>
 
-    <div class="vlan-tabs">
-      {% for v in vlans %}
-      <a
-        class="tab {% if selected_vlan and v['id'] == selected_vlan['id'] %}active{% endif %}"
-        href="/?vlan_id={{ v['id'] }}"
-      >
-        {% if v['vlan_id'] %}VLAN {{ v['vlan_id'] }} · {% endif %}{{ v['name']
-        }} ({{ v['cidr'] }})
-      </a>
-      {% endfor %}
-    </div>
-
-    <form
-      class="inline"
-      method="post"
-      action="/vlans/add"
-      style="margin-top: 14px"
-    >
-      <strong>Neues VLAN / Subnetz:</strong>
+    <!-- Neues Netz hinzufügen -->
+    <form class="inline" method="post" action="/vlans/add">
+      <strong>Neues Netz anlegen:</strong>
       <input
         type="text"
         name="name"
-        placeholder="Name (z.B. Server)"
+        placeholder="Name (z.B. Server / IoT)"
         required
       />
       <input type="number" name="vlan_tag" placeholder="VLAN-ID (optional)" />
@@ -174,80 +36,79 @@
         placeholder="Subnetz (z.B. 192.168.10.0/24)"
         required
       />
-      <button type="submit">Hinzufügen & Scannen</button>
+      <button type="submit" class="primary">Hinzufügen & Scannen</button>
     </form>
 
-    {% if selected_vlan %}
-    <div class="stats">
-      <span class="badge status-belegt">Belegt: {{ stats['belegt'] }}</span>
-      <span class="badge status-nicht_erreichbar"
-        >Nicht erreichbar: {{ stats['nicht_erreichbar'] }}</span
-      >
-      <span class="badge status-frei">Frei: {{ stats['frei'] }}</span>
+    <!-- Farbskala / Legende -->
+    <div class="subnet-card subnet-card--compact">
+      <div class="legend">
+        <strong>Farbskala:</strong>
+        <span class="badge status-belegt"
+          ><span class="swatch"></span> Belegt (Antwort auf Ping)</span
+        >
+        <span class="badge status-nicht_erreichbar"
+          ><span class="swatch"></span> Nicht erreichbar (5x fehlgeschlagen –
+          manuell freigeben)</span
+        >
+        <span class="badge status-frei"><span class="swatch"></span> Frei</span>
+      </div>
     </div>
 
-    <table>
-      <thead>
-        <tr>
-          <th>IP</th>
-          <th>Status</th>
-          <th>Fehlversuche</th>
-          <th>DNS (PTR)</th>
-          <th>Manueller Hostname & Notiz</th>
-          <th>Zuletzt gesehen</th>
-          <th>Aktion</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for ip in ips %}
-        <tr class="row-{{ ip['status'] }}">
-          <td><strong>{{ ip['ip'] }}</strong></td>
-          <td>
-            <span class="badge status-{{ ip['status'] }}"
-              >{{ ip['status'] }}</span
-            >
-          </td>
-          <td>{{ ip['fail_count'] }} / 5</td>
-          <td>{{ ip['dns_hostname'] or '–' }}</td>
-          <td>
-            <form
-              method="post"
-              action="/ips/{{ ip['id'] }}/update"
-              style="display: flex; gap: 6px; margin: 0"
-            >
-              <input
-                type="text"
-                name="custom_hostname"
-                value="{{ ip['custom_hostname'] }}"
-                placeholder="Hostname"
-                style="width: 140px"
-              />
-              <input
-                type="text"
-                name="note"
-                value="{{ ip['note'] }}"
-                placeholder="Notiz"
-                style="width: 200px"
-              />
-              <button type="submit">Speichern</button>
-            </form>
-          </td>
-          <td class="sub">{{ ip['last_seen'] or '–' }}</td>
-          <td>
-            {% if ip['status'] == 'nicht_erreichbar' %}
-            <form
-              method="post"
-              action="/ips/{{ ip['id'] }}/release"
-              style="margin: 0"
-            >
-              <button type="submit" class="release">Freigeben</button>
-            </form>
-            {% endif %}
-          </td>
-        </tr>
+    <!-- Übersicht je Netz -->
+    {% for item in subnets %}
+    <div class="subnet-card">
+      <div class="subnet-header">
+        <div>
+          <a class="subnet-title" href="/vlan/{{ item.vlan['id'] }}">
+            {% if item.vlan['vlan_id'] %}VLAN {{ item.vlan['vlan_id'] }} · {%
+            endif %}{{ item.vlan['name'] }}
+          </a>
+          <span class="sub" style="margin-left: 8px"
+            >{{ item.vlan['cidr'] }}</span
+          >
+        </div>
+
+        <div class="subnet-actions">
+          <span class="badge status-belegt"
+            >Belegt: {{ item.stats['belegt'] }}</span
+          >
+          <span class="badge status-nicht_erreichbar"
+            >Nicht erreichbar: {{ item.stats['nicht_erreichbar'] }}</span
+          >
+          <span class="badge status-frei">Frei: {{ item.stats['frei'] }}</span>
+
+          <form
+            method="post"
+            action="/scan/{{ item.vlan['id'] }}"
+            style="margin: 0"
+          >
+            <button type="submit">Scannen</button>
+          </form>
+          <a class="btn-link" href="/vlan/{{ item.vlan['id'] }}"
+            >Details & Notizen</a
+          >
+        </div>
+      </div>
+
+      <div class="ip-grid">
+        {% for host in item.tiles %}
+        <a
+          class="ip-tile tile-{{ host.status }}"
+          href="/vlan/{{ item.vlan['id'] }}?focus_ip={{ host.ip }}"
+          title="{{ host.ip }} | Status: {{ host.status }}{% if host.label %} | {{ host.label }}{% endif %}{% if host.fail_count > 0 %} | Fails: {{ host.fail_count }}/5{% endif %}"
+        >
+          {{ host.last_octet }}
+        </a>
         {% endfor %}
-      </tbody>
-    </table>
-    {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <div class="subnet-card">
+      <div class="sub">
+        Noch keine Netze angelegt. Lege oben dein erstes Subnetz an, um es zu
+        scannen.
+      </div>
+    </div>
+    {% endfor %}
   </body>
 </html>
