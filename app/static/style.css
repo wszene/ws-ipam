@@ -190,6 +190,24 @@ button.primary:hover {
   padding: 8px 12px;
 }
 
+.subnet-card tbody tr:nth-child(odd) {
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.subnet-card tbody tr:nth-child(even) {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.subnet-card tbody tr:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.subnet-card tbody tr.highlight-row {
+  background: rgba(211, 167, 42, 0.14);
+  outline: 2px solid #d3a72a;
+  outline-offset: -2px;
+}
+
 .input-search {
   min-width: 260px;
   max-width: 100%;
