@@ -111,6 +111,7 @@
                 class="js-edit-ip-btn"
                 data-id="{{ item.id }}"
                 data-ip="{{ item.ip }}"
+                data-mac="{{ item.mac_address or '' }}"
                 data-custom-hostname="{{ item.custom_hostname or '' }}"
                 data-note="{{ item.note or '' }}"
                 data-patch-panel="{{ item.patch_panel or '' }}"
@@ -159,6 +160,11 @@
     </div>
 
     <form id="editIpForm" method="post" action="">
+      <div class="modal-field">
+        <label for="editMacAddress">MAC-Adresse</label>
+        <input id="editMacAddress" type="text" name="mac_address" placeholder="z. B. BC:24:01:A2:D4:AD" />
+      </div>
+
       <div class="modal-field">
         <label for="editCustomHostname">Manueller DNS / Hostname</label>
         <input id="editCustomHostname" type="text" name="custom_hostname" />
@@ -263,6 +269,7 @@
       const closeEditTop = document.getElementById("closeEditIpTop");
       const cancelEditBtn = document.getElementById("cancelEditIpBtn");
 
+      const inpMac = document.getElementById("editMacAddress");
       const inpHostname = document.getElementById("editCustomHostname");
       const inpNote = document.getElementById("editNote");
       const inpPatchPanel = document.getElementById("editPatchPanel");
@@ -275,6 +282,7 @@
           const d = btn.dataset;
           editForm.action = `/ips/${d.id}/update`;
           editTitle.textContent = d.ip ? `IP bearbeiten: ${d.ip}` : "IP bearbeiten";
+          inpMac.value = d.mac || "";
           inpHostname.value = d.customHostname || "";
           inpNote.value = d.note || "";
           inpPatchPanel.value = d.patchPanel || "";
