@@ -90,6 +90,23 @@ def get_max_fail_count() -> int:
     return max(1, min(100, val))
 
 
+def _update_vlan_last_scan(vlan_id: int, iso_timestamp: str) -> None:
+    conn = get_connection()
+    try:
+        cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(vlans)").fetchall()
+        }
+        if "last_scan" not in cols:
+            conn.execute("ALTER TABLE vlans ADD COLUMN last_scan TEXT")
+        conn.execute(
+            "UPDATE vlans SET last_scan = ? WHERE id = ?",
+            (iso_timestamp, vlan_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def parse_target_ips(target_spec: str) -> tuple[str, list[str]]:
     """
         Akzeptiert entweder:
@@ -327,6 +344,7 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
         conn.close()
 
     if not rows:
+        _update_vlan_last_scan(vlan["id"], datetime.now(timezone.utc).isoformat())
         return
 
     sem = asyncio.Semaphore(PING_CONCURRENCY)
@@ -389,6 +407,8 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
             conn.commit()
         finally:
             conn.close()
+
+    _update_vlan_last_scan(vlan["id"], now_iso)
 
 
 async def scan_all_vlans(default_dns_servers: list[str] | None = None) -> None:

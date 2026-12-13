@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request
@@ -131,6 +132,21 @@ def format_scan_interval_label(seconds: int) -> str:
         minutes = seconds // 60
         return f"alle {minutes} min"
     return f"alle {seconds} s"
+
+
+def format_last_scan(raw_iso: str | None) -> str:
+    if not raw_iso:
+        return "noch keiner"
+    cleaned = str(raw_iso).strip()
+    if not cleaned:
+        return "noch keiner"
+    try:
+        dt = datetime.fromisoformat(cleaned)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone()
+        return dt.strftime("%d.%m.%Y %H:%M:%S")
+    except ValueError:
+        return cleaned
 
 
 def get_max_fail_count_setting() -> int:
@@ -302,10 +318,12 @@ async def index(request: Request) -> Any:
         )
         frei_count = sum(1 for x in v_ips if x["status"] == "frei")
         vlan_dns = parse_dns_list(v.get("dns_servers"))
+        last_scan_display = format_last_scan(v.get("last_scan"))
         vlans.append(
             {
                 **v,
                 "vlan_dns_list": vlan_dns,
+                "last_scan_display": last_scan_display,
                 "ips": v_ips,
                 "total_ips": len(v_ips),
                 "belegt_count": belegt_count,
