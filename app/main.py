@@ -28,6 +28,7 @@ from app.scanner import (
 
 BACKGROUND_SCAN_INTERVAL = int(os.getenv("BACKGROUND_SCAN_INTERVAL", "300"))
 DEFAULT_MAX_FAIL_COUNT = MAX_FAIL_COUNT
+SCAN_INTERVAL_PRESETS = {300, 600, 1200, 1800, 3600}
 
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").strip().lower() in {
     "1",
@@ -123,6 +124,13 @@ def get_scan_interval_seconds() -> int:
     except ValueError:
         return fallback
     return max(10, min(86400, val))
+
+
+def format_scan_interval_label(seconds: int) -> str:
+    if seconds % 60 == 0:
+        minutes = seconds // 60
+        return f"alle {minutes} min"
+    return f"alle {seconds} s"
 
 
 def get_max_fail_count_setting() -> int:
@@ -306,6 +314,7 @@ async def index(request: Request) -> Any:
             }
         )
 
+    interval_sec = get_scan_interval_seconds()
     return templates.TemplateResponse(
         request=request,
         name="index.html",
@@ -313,6 +322,8 @@ async def index(request: Request) -> Any:
             "app_title": get_app_title(),
             "vlans": vlans,
             "available_dns_servers": get_available_dns_options(),
+            "scan_interval_seconds": interval_sec,
+            "scan_interval_label": format_scan_interval_label(interval_sec),
         },
     )
 
@@ -690,6 +701,7 @@ async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
 async def save_settings(
     request: Request,
     app_title: str = Form(default="ws-ipam"),
+    scan_interval_preset: str = Form(default=""),
     scan_interval_seconds: str = Form(default=""),
     max_fail_count: str = Form(default=""),
     default_dns_servers: str = Form(default=""),
@@ -701,9 +713,17 @@ async def save_settings(
 
     clean_title = app_title.strip() or "ws-ipam"
 
+    preset_clean = (scan_interval_preset or "").strip()
+    if preset_clean == "custom":
+        raw_sec = (scan_interval_seconds or "").strip()
+    elif preset_clean.isdigit() and int(preset_clean) in SCAN_INTERVAL_PRESETS:
+        raw_sec = preset_clean
+    else:
+        raw_sec = (scan_interval_seconds or "").strip()
+
     try:
-        parsed_interval = int(scan_interval_seconds.strip())
-    except (ValueError, AttributeError):
+        parsed_interval = int(raw_sec)
+    except (ValueError, TypeError):
         parsed_interval = get_scan_interval_seconds()
     clean_interval = max(10, min(86400, parsed_interval))
 

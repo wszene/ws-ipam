@@ -125,6 +125,9 @@
           {% if v.vlan_id %}VLAN {{ v.vlan_id }} &middot; {% endif %}{{ v.cidr }}
           {% if v.vlan_dns_list %}&middot; DNS: {{ v.vlan_dns_list | join(", ") }}{% endif %}
         </span>
+        <span class="sub" style="margin-left: auto;">
+          {% if v.last_scan %}Last Scan: {{ v.last_scan }} &middot; {% endif %}Intervall: {{ scan_interval_label or "alle 5 min" }}
+        </span>
       </div>
 
       <div class="subnet-actions">

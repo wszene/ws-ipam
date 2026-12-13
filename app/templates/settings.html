@@ -38,8 +38,28 @@
         />
       </div>
 
+      {% set cur_sec = scan_interval_seconds if scan_interval_seconds is defined else 300 %}
+      {% set preset_values = [300, 600, 1200, 1800, 3600] %}
+      {% set is_preset = cur_sec in preset_values %}
+
       <div>
-        <label for="scan_interval_seconds" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Scan-Intervall (Sekunden)</label>
+        <label for="scan_interval_preset" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Scan-Intervall</label>
+        <select
+          id="scan_interval_preset"
+          name="scan_interval_preset"
+          style="width: 100%; max-width: 420px; padding: 7px 10px; border-radius: 5px; border: 1px solid #444; background: #141414; color: #fff; font-size: 13px;"
+        >
+          <option value="300" {% if cur_sec == 300 %}selected{% endif %}>5 min (300 s)</option>
+          <option value="600" {% if cur_sec == 600 %}selected{% endif %}>10 min (600 s)</option>
+          <option value="1200" {% if cur_sec == 1200 %}selected{% endif %}>20 min (1200 s)</option>
+          <option value="1800" {% if cur_sec == 1800 %}selected{% endif %}>30 min (1800 s)</option>
+          <option value="3600" {% if cur_sec == 3600 %}selected{% endif %}>60 min (3600 s)</option>
+          <option value="custom" {% if not is_preset %}selected{% endif %}>Manuelle Eingabe in Sekunden</option>
+        </select>
+      </div>
+
+      <div id="customIntervalBox" style="{% if is_preset %}display: none;{% endif %}">
+        <label for="scan_interval_seconds" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Manuelles Scan-Intervall (Sekunden)</label>
         <input
           id="scan_interval_seconds"
           name="scan_interval_seconds"
@@ -47,7 +67,7 @@
           min="10"
           max="86400"
           step="1"
-          value="{{ scan_interval_seconds if scan_interval_seconds is defined else 300 }}"
+          value="{{ cur_sec }}"
           style="width: 100%; max-width: 420px;"
         />
       </div>
@@ -93,5 +113,25 @@
       </div>
     </form>
   </section>
+
+  <script>
+    (function () {
+      const presetSelect = document.getElementById("scan_interval_preset");
+      const customBox = document.getElementById("customIntervalBox");
+      const secInput = document.getElementById("scan_interval_seconds");
+      if (!presetSelect || !customBox || !secInput) return;
+
+      function syncIntervalUi() {
+        const isCustom = presetSelect.value === "custom";
+        customBox.style.display = isCustom ? "block" : "none";
+        if (!isCustom) {
+          secInput.value = presetSelect.value;
+        }
+      }
+
+      presetSelect.addEventListener("change", syncIntervalUi);
+      syncIntervalUi();
+    })();
+  </script>
 </body>
 </html>
