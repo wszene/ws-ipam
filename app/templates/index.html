@@ -24,14 +24,30 @@
       <form method="post" action="/scan-all" class="inline" style="margin: 0; padding: 0; background: none; border: none;">
         <button type="submit" class="primary">Alle Netze scannen</button>
       </form>
+      <form method="post" action="/logout" style="display: inline; margin: 0;">
+        <button type="submit">Logout</button>
+      </form>
     </div>
   </header>
 
   <form method="post" action="/vlans/add" class="inline">
     <input type="text" name="name" placeholder="Name (z. B. 050-Clients)" required />
-    <input type="number" name="vlan_id" min="1" max="4094" placeholder="VLAN-ID (z. B. 50)" required />
-    <input type="text" name="cidr" placeholder="Subnetz (z. B. 192.168.50.0/24)" required />
-    <button type="submit" class="primary">VLAN hinzufügen</button>
+    <input type="number" name="vlan_id" min="1" max="4094" placeholder="VLAN-ID (optional)" />
+    <input type="text" name="cidr" placeholder="CIDR oder Bereich (z. B. 192.168.5.10-192.168.5.30)" style="min-width: 280px;" required />
+
+    {% if available_dns_servers %}
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+      <span class="sub">DNS (optional mehrfach):</span>
+      {% for srv in available_dns_servers %}
+      <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #cbd5e1; cursor: pointer;">
+        <input type="checkbox" name="dns_servers" value="{{ srv }}" style="margin: 0;" />
+        <span>{{ srv }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <button type="submit" class="primary">Bereich hinzufügen</button>
   </form>
 
   {% for v in vlans %}
@@ -39,7 +55,10 @@
     <div class="subnet-header">
       <div>
         <a href="/vlan/{{ v.id }}" class="subnet-title">{{ v.name }}</a>
-        <span class="sub">VLAN {{ v.vlan_id }} &middot; {{ v.cidr }}</span>
+        <span class="sub">
+          {% if v.vlan_id %}VLAN {{ v.vlan_id }} &middot; {% endif %}{{ v.cidr }}
+          {% if v.vlan_dns_list %}&middot; DNS: {{ v.vlan_dns_list | join(", ") }}{% endif %}
+        </span>
       </div>
 
       <div class="subnet-actions">
@@ -54,7 +73,7 @@
           method="post"
           action="/vlans/{{ v.id }}/delete"
           style="display: inline; margin: 0;"
-          onsubmit="return confirm('VLAN {{ v.name }} (VLAN {{ v.vlan_id }}, {{ v.cidr }}) und alle zugehörigen IP-Einträge wirklich löschen?');"
+          onsubmit="return confirm('Bereich {{ v.name }} ({{ v.cidr }}) und alle zugehörigen IP-Einträge wirklich löschen?');"
         >
           <button type="submit" class="release">Löschen</button>
         </form>
@@ -66,14 +85,14 @@
       <a
         href="/vlan/{{ v.id }}?focus_ip={{ item.ip }}#ip-{{ item.ip | replace('.', '-') }}"
         class="ip-tile tile-{{ item.status }}"
-        title="{{ item.ip }} ({{ item.status }}{% if item.dns_hostname %} - {{ item.dns_hostname }}{% elif item.host_name %} - {{ item.host_name }}{% endif %})"
+        title="{{ item.ip }} ({{ item.status }}{% if item.effective_dns %} - {{ item.effective_dns }}{% endif %}{% if item.mac_address %} - {{ item.mac_address }}{% endif %})"
       >{{ item.last_octet }}</a>
       {% endfor %}
     </div>
   </section>
   {% else %}
   <section class="subnet-card">
-    <span class="sub">Noch keine VLANs angelegt.</span>
+    <span class="sub">Noch keine VLANs oder IP-Bereiche angelegt.</span>
   </section>
   {% endfor %}
 </body>
