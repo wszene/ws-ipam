@@ -118,7 +118,7 @@
                 data-switch-port="{{ item.switch_port or '' }}"
                 data-cable-label="{{ item.cable_label or '' }}"
               >Bearbeiten</button>
-              {% if item.status != "frei" %}
+              {% if item.status == "nicht_erreichbar" %}
               <form method="post" action="/ips/{{ item.id }}/release" class="inline-form">
                 <button type="submit" class="release">Freigeben</button>
               </form>
