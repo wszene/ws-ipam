@@ -7,6 +7,7 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
@@ -30,6 +31,7 @@ from app.scanner import (
 BACKGROUND_SCAN_INTERVAL = int(os.getenv("BACKGROUND_SCAN_INTERVAL", "300"))
 DEFAULT_MAX_FAIL_COUNT = MAX_FAIL_COUNT
 SCAN_INTERVAL_PRESETS = {300, 600, 1200, 1800, 3600}
+BERLIN_TZ = ZoneInfo("Europe/Berlin")
 
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").strip().lower() in {
     "1",
@@ -143,8 +145,8 @@ def format_last_scan(raw_iso: str | None) -> str:
     try:
         dt = datetime.fromisoformat(cleaned)
         if dt.tzinfo is not None:
-            dt = dt.astimezone()
-        return dt.strftime("%d.%m.%Y %H:%M:%S")
+            dt = dt.astimezone(BERLIN_TZ)
+        return dt.strftime("%d.%m.%Y - %H:%M Uhr")
     except ValueError:
         return cleaned
 
