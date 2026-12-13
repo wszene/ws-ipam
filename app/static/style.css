@@ -345,13 +345,22 @@ dialog.ip-dialog {
   border: 1px solid #3f435c;
   border-radius: 10px;
   padding: 18px 20px;
-  width: 100%;
+  width: min(100% - 32px, 460px);
   max-width: 460px;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
 }
 
 dialog.dns-modal {
+  width: min(100% - 32px, 420px);
   max-width: 420px;
+}
+
+dialog.app-modal[open],
+dialog.dns-modal[open],
+dialog.ip-dialog[open] {
+  display: block;
+  background: #1a1a1a;
+  color: #eee;
 }
 
 dialog.app-modal::backdrop,
@@ -360,52 +369,69 @@ dialog.ip-dialog::backdrop {
   background: rgba(0, 0, 0, 0.72);
 }
 
-.dns-check-list {
+dialog .modal-field {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+dialog .modal-field label {
+  display: block;
+  width: 100%;
+  font-size: 12px;
+  color: #cbd5e1;
+  margin: 0;
+}
+
+dialog .modal-field input[type="text"],
+dialog .modal-field input[type="number"],
+dialog .modal-field select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+dialog .dns-check-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
   margin: 14px 0 18px;
-  max-height: 260px;
+  max-height: 240px;
   overflow-y: auto;
 }
 
-.modal-field .dns-check-list {
+dialog .modal-field .dns-check-list {
   margin: 4px 0 0;
   max-height: 170px;
 }
 
-.dns-check-item {
+dialog .dns-check-item {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
   border-radius: 6px;
   background: #141414;
   border: 1px solid #2b2f42;
+  color: #eee;
   font-size: 13px;
   cursor: pointer;
 }
 
-.dns-check-item input[type="checkbox"] {
-  margin: 0;
+dialog .dns-check-item input[type="checkbox"] {
+  flex: 0 0 auto;
   width: 15px;
   height: 15px;
+  margin: 0;
   cursor: pointer;
 }
 
-.modal-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 10px;
-}
-
-.modal-field label {
-  font-size: 12px;
-  color: #cbd5e1;
-}
-
-.modal-actions {
+dialog .modal-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
