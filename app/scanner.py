@@ -4,21 +4,58 @@ import asyncio
 import ipaddress
 import os
 import random
+import re
 import socket
 import struct
+from datetime import datetime, timezone
 from typing import Any
 
 from icmplib import async_ping
 
 from app.database import get_connection
 
-DEFAULT_DNS_SERVERS = ["192.168.5.1", "192.168.5.111"]
+DEFAULT_DNS_SERVERS = ["1.1.1.1", "9.9.9.9"]
 PING_TIMEOUT = float(os.getenv("PING_TIMEOUT", "1.0"))
 PING_CONCURRENCY = int(os.getenv("PING_CONCURRENCY", "64"))
 MAX_FAIL_COUNT = int(os.getenv("MAX_FAIL_COUNT", "5"))
+MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", re.IGNORECASE)
 
 
-def get_configured_dns_servers() -> list[str]:
+def parse_dns_list(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    parts = [
+        p.strip() for p in str(raw).replace(";", ",").replace("\n", ",").split(",")
+    ]
+    return [p for p in parts if p]
+
+
+def get_default_dns_servers(override_defaults: list[str] | None = None) -> list[str]:
+    if override_defaults is not None:
+        cleaned = parse_dns_list(",".join(override_defaults))
+        if cleaned:
+            return cleaned
+
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT value FROM settings WHERE key = 'default_dns_servers'"
+        ).fetchone()
+    finally:
+        conn.close()
+
+    configured_defaults = parse_dns_list(row["value"] if row else "")
+    return configured_defaults or list(DEFAULT_DNS_SERVERS)
+
+
+def get_configured_dns_servers(
+    vlan_dns_raw: str | None = None,
+    default_dns_servers: list[str] | None = None,
+) -> list[str]:
+    vlan_servers = parse_dns_list(vlan_dns_raw)
+    if vlan_servers:
+        return vlan_servers
+
     conn = get_connection()
     try:
         row = conn.execute(
@@ -27,15 +64,50 @@ def get_configured_dns_servers() -> list[str]:
     finally:
         conn.close()
 
-    if not row or not row["value"]:
-        return list(DEFAULT_DNS_SERVERS)
+    global_servers = parse_dns_list(row["value"] if row else "")
+    if global_servers:
+        return global_servers
 
-    parts = [
-        p.strip()
-        for p in str(row["value"]).replace(";", ",").replace("\n", ",").split(",")
-    ]
-    servers = [p for p in parts if p]
-    return servers or list(DEFAULT_DNS_SERVERS)
+    return get_default_dns_servers(default_dns_servers)
+
+
+def parse_target_ips(target_spec: str) -> tuple[str, list[str]]:
+    """
+    Akzeptiert entweder:
+    - CIDR-Netz: z. B. '192.168.50.0/24'
+    - IP-Bereich: z. B. '192.168.5.10-192.168.5.30' oder '192.168.5.10 - 192.168.5.30'
+    Gibt (normalisierte_bezeichnung, liste_von_ip_strings) zurück.
+    """
+    cleaned = target_spec.strip()
+    if not cleaned:
+        raise ValueError("Zielbereich oder CIDR darf nicht leer sein.")
+
+    if "-" in cleaned and "/" not in cleaned:
+        parts = [p.strip() for p in cleaned.split("-", 1)]
+        if len(parts) != 2:
+            raise ValueError(f"Ungültiger IP-Bereich: {cleaned}")
+        start_ip = ipaddress.ip_address(parts[0])
+        end_ip = ipaddress.ip_address(parts[1])
+        if start_ip.version != end_ip.version:
+            raise ValueError("Start- und End-IP müssen dieselbe IP-Version haben.")
+        if int(end_ip) < int(start_ip):
+            raise ValueError("End-IP darf nicht kleiner als Start-IP sein.")
+        count = int(end_ip) - int(start_ip) + 1
+        if count > 4096:
+            raise ValueError("Bereich ist zu groß (maximal 4096 IPs pro Eintrag).")
+        ips = [
+            str(ipaddress.ip_address(val))
+            for val in range(int(start_ip), int(end_ip) + 1)
+        ]
+        return f"{start_ip}-{end_ip}", ips
+
+    network = ipaddress.ip_network(cleaned, strict=False)
+    hosts = [str(ip) for ip in network.hosts()]
+    if not hosts:
+        hosts = [str(network.network_address)]
+    if len(hosts) > 4096:
+        raise ValueError("Subnetz ist zu groß (maximal 4096 Hosts pro Eintrag).")
+    return str(network), hosts
 
 
 def _encode_dns_name(name: str) -> bytes:
@@ -88,7 +160,7 @@ def _query_ptr_udp(ip_str: str, dns_server: str, timeout: float = 1.0) -> str:
     qname = ipaddress.ip_address(ip_str).reverse_pointer
     txid = random.randint(0, 0xFFFF)
     header = struct.pack("!HHHHHH", txid, 0x0100, 1, 0, 0, 0)
-    question = _encode_dns_name(qname) + struct.pack("!HH", 12, 1)  # PTR (12), IN (1)
+    question = _encode_dns_name(qname) + struct.pack("!HH", 12, 1)
     packet = header + question
 
     family = socket.AF_INET6 if ":" in dns_server else socket.AF_INET
@@ -127,7 +199,7 @@ def _query_ptr_udp(ip_str: str, dns_server: str, timeout: float = 1.0) -> str:
         rdata_end = pos + rdlength
         if rdata_end > len(resp):
             break
-        if rtype == 12:  # PTR
+        if rtype == 12:
             hostname, _ = _decode_dns_name(resp, pos)
             return hostname.rstrip(".")
         pos = rdata_end
@@ -135,8 +207,16 @@ def _query_ptr_udp(ip_str: str, dns_server: str, timeout: float = 1.0) -> str:
     return ""
 
 
-async def resolve_ptr(ip_str: str, dns_servers: list[str] | None = None) -> str:
-    servers = dns_servers if dns_servers is not None else get_configured_dns_servers()
+async def resolve_ptr(
+    ip_str: str,
+    dns_servers: list[str] | None = None,
+    default_dns_servers: list[str] | None = None,
+) -> str:
+    servers = (
+        dns_servers
+        if dns_servers is not None
+        else get_configured_dns_servers(default_dns_servers=default_dns_servers)
+    )
     for server in servers:
         hostname = await asyncio.to_thread(_query_ptr_udp, ip_str, server, 1.0)
         if hostname:
@@ -144,9 +224,30 @@ async def resolve_ptr(ip_str: str, dns_servers: list[str] | None = None) -> str:
     return ""
 
 
-def ensure_subnet_ips(vlan_id: int, cidr: str) -> None:
-    network = ipaddress.ip_network(cidr, strict=False)
-    hosts = [str(ip) for ip in network.hosts()]
+def _read_arp_table() -> dict[str, str]:
+    """Liest bekannte IP -> MAC-Zuordnungen aus /proc/net/arp (nur gültige, nicht-leere MACs)."""
+    macs: dict[str, str] = {}
+    arp_path = "/proc/net/arp"
+    if not os.path.exists(arp_path):
+        return macs
+
+    try:
+        with open(arp_path, "r", encoding="utf-8", errors="ignore") as fh:
+            lines = fh.readlines()[1:]
+        for line in lines:
+            parts = line.split()
+            if len(parts) >= 4:
+                ip_addr = parts[0].strip()
+                mac_addr = parts[3].strip().lower()
+                if MAC_RE.match(mac_addr) and mac_addr != "00:00:00:00:00:00":
+                    macs[ip_addr] = mac_addr
+    except Exception:
+        return macs
+    return macs
+
+
+def ensure_subnet_ips(vlan_id: int, cidr_or_range: str) -> None:
+    _, hosts = parse_target_ips(cidr_or_range)
     if not hosts:
         return
 
@@ -180,11 +281,11 @@ async def _ping_one(ip_str: str, sem: asyncio.Semaphore) -> tuple[str, bool]:
             return ip_str, False
 
 
-async def scan_vlan(vlan_id: int) -> None:
+async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) -> None:
     conn = get_connection()
     try:
         vlan = conn.execute(
-            "SELECT id, cidr FROM vlans WHERE id = ?", (vlan_id,)
+            "SELECT id, cidr, dns_servers FROM vlans WHERE id = ?", (vlan_id,)
         ).fetchone()
     finally:
         conn.close()
@@ -199,7 +300,7 @@ async def scan_vlan(vlan_id: int) -> None:
         rows: list[dict[str, Any]] = [
             dict(r)
             for r in conn.execute(
-                "SELECT id, ip, status, dns_hostname, fail_count FROM ips WHERE vlan_id = ?",
+                "SELECT id, ip, status, mac_address, dns_hostname, fail_count, last_seen FROM ips WHERE vlan_id = ?",
                 (vlan_id,),
             ).fetchall()
         ]
@@ -214,16 +315,23 @@ async def scan_vlan(vlan_id: int) -> None:
         await asyncio.gather(*(_ping_one(row["ip"], sem) for row in rows))
     )
 
-    dns_servers = get_configured_dns_servers()
+    arp_map = await asyncio.to_thread(_read_arp_table)
+    dns_servers = get_configured_dns_servers(
+        vlan["dns_servers"], default_dns_servers=default_dns_servers
+    )
+    now_iso = datetime.now(timezone.utc).isoformat()
 
     for row in rows:
         ip_str = row["ip"]
         alive = ping_results.get(ip_str, False)
         ptr_name = (
-            await resolve_ptr(ip_str, dns_servers)
+            await resolve_ptr(ip_str, dns_servers=dns_servers)
             if alive
             else (row["dns_hostname"] or "")
         )
+        detected_mac = arp_map.get(ip_str, "")
+        mac_val = detected_mac or (row["mac_address"] or "")
+        last_seen_val = now_iso if alive else row.get("last_seen")
 
         if alive:
             new_status = "belegt"
@@ -246,17 +354,25 @@ async def scan_vlan(vlan_id: int) -> None:
             conn.execute(
                 """
                 UPDATE ips
-                SET status = ?, dns_hostname = ?, fail_count = ?
+                SET status = ?, mac_address = ?, dns_hostname = ?, fail_count = ?, last_seen = ?
                 WHERE id = ?
                 """,
-                (new_status, ptr_name, new_fail_count, row["id"]),
+                (
+                    new_status,
+                    mac_val,
+                    ptr_name,
+                    new_fail_count,
+                    last_seen_val,
+                    row["id"],
+                ),
             )
             conn.commit()
         finally:
             conn.close()
 
 
-async def scan_all_vlans() -> None:
+async def scan_all_vlans(default_dns_servers: list[str] | None = None) -> None:
+    resolved_defaults = get_default_dns_servers(default_dns_servers)
     conn = get_connection()
     try:
         vlans = conn.execute("SELECT id FROM vlans ORDER BY id").fetchall()
@@ -264,4 +380,4 @@ async def scan_all_vlans() -> None:
         conn.close()
 
     for v in vlans:
-        await scan_vlan(v["id"])
+        await scan_vlan(v["id"], default_dns_servers=resolved_defaults)

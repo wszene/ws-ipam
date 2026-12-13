@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import os
 from contextlib import asynccontextmanager
 from typing import Any
@@ -16,6 +15,10 @@ from app.database import get_connection, init_db
 from app.scanner import (
     DEFAULT_DNS_SERVERS,
     ensure_subnet_ips,
+    get_configured_dns_servers,
+    get_default_dns_servers,
+    parse_dns_list,
+    parse_target_ips,
     scan_all_vlans,
     scan_vlan,
 )
@@ -56,11 +59,21 @@ def get_app_title() -> str:
     return title or "ws-ipam"
 
 
+def get_active_default_dns() -> list[str]:
+    return get_default_dns_servers()
+
+
+def get_available_dns_options() -> list[str]:
+    raw = get_setting("dns_servers", "")
+    opts = parse_dns_list(raw)
+    return opts if opts else get_active_default_dns()
+
+
 async def _background_scanner_loop() -> None:
     while True:
         await asyncio.sleep(BACKGROUND_SCAN_INTERVAL)
         try:
-            await scan_all_vlans()
+            await scan_all_vlans(default_dns_servers=get_active_default_dns())
         except Exception as exc:
             print(f"[Scanner-Fehler] Hintergrund-Scan fehlgeschlagen: {exc}")
 
@@ -95,7 +108,13 @@ async def index(request: Request) -> Any:
         ips_raw = [
             dict(r)
             for r in conn.execute(
-                "SELECT id, vlan_id, ip, status, dns_hostname, fail_count FROM ips ORDER BY id ASC"
+                """
+                SELECT
+                    id, vlan_id, ip, status, mac_address, dns_hostname,
+                    custom_hostname, note, fail_count
+                FROM ips
+                ORDER BY id ASC
+                """
             ).fetchall()
         ]
     finally:
@@ -105,7 +124,12 @@ async def index(request: Request) -> Any:
     for item in ips_raw:
         vid = item["vlan_id"]
         last_octet = item["ip"].split(".")[-1] if "." in item["ip"] else item["ip"]
-        ips_by_vlan.setdefault(vid, []).append({**item, "last_octet": last_octet})
+        effective_dns = (item.get("dns_hostname") or "").strip() or (
+            item.get("custom_hostname") or ""
+        ).strip()
+        ips_by_vlan.setdefault(vid, []).append(
+            {**item, "last_octet": last_octet, "effective_dns": effective_dns}
+        )
 
     vlans: list[dict[str, Any]] = []
     for v in vlans_raw:
@@ -115,9 +139,11 @@ async def index(request: Request) -> Any:
             1 for x in v_ips if x["status"] == "nicht_erreichbar"
         )
         frei_count = sum(1 for x in v_ips if x["status"] == "frei")
+        vlan_dns = parse_dns_list(v.get("dns_servers"))
         vlans.append(
             {
                 **v,
+                "vlan_dns_list": vlan_dns,
                 "ips": v_ips,
                 "total_ips": len(v_ips),
                 "belegt_count": belegt_count,
@@ -132,6 +158,7 @@ async def index(request: Request) -> Any:
         context={
             "app_title": get_app_title(),
             "vlans": vlans,
+            "available_dns_servers": get_available_dns_options(),
         },
     )
 
@@ -139,27 +166,31 @@ async def index(request: Request) -> Any:
 @app.post("/vlans/add")
 async def add_vlan(
     name: str = Form(...),
-    vlan_id: int = Form(...),
+    vlan_id: int | None = Form(default=None),
     cidr: str = Form(...),
+    dns_servers: list[str] = Form(default=[]),
 ) -> RedirectResponse:
     clean_name = name.strip()
     clean_cidr = cidr.strip()
     if not clean_name or not clean_cidr:
-        raise HTTPException(status_code=400, detail="Name und CIDR sind erforderlich.")
+        raise HTTPException(
+            status_code=400, detail="Name und CIDR/IP-Bereich sind erforderlich."
+        )
 
     try:
-        network = ipaddress.ip_network(clean_cidr, strict=False)
+        normalized_target, _ = parse_target_ips(clean_cidr)
     except ValueError as exc:
         raise HTTPException(
-            status_code=400, detail=f"Ungültiges CIDR-Netz: {exc}"
+            status_code=400, detail=f"Ungültiges Ziel/Subnetz: {exc}"
         ) from exc
 
-    normalized_cidr = str(network)
+    selected_dns = ", ".join(parse_dns_list(",".join(dns_servers)))
+
     conn = get_connection()
     try:
         cur = conn.execute(
-            "INSERT INTO vlans (name, vlan_id, cidr) VALUES (?, ?, ?)",
-            (clean_name, vlan_id, normalized_cidr),
+            "INSERT INTO vlans (name, vlan_id, cidr, dns_servers) VALUES (?, ?, ?, ?)",
+            (clean_name, vlan_id, normalized_target, selected_dns),
         )
         conn.commit()
         new_id = cur.lastrowid
@@ -167,8 +198,8 @@ async def add_vlan(
         conn.close()
 
     if new_id is not None:
-        ensure_subnet_ips(int(new_id), normalized_cidr)
-        await scan_vlan(int(new_id))
+        ensure_subnet_ips(int(new_id), normalized_target)
+        await scan_vlan(int(new_id), default_dns_servers=get_active_default_dns())
 
     return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
 
@@ -204,7 +235,7 @@ async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
     if not existing:
         raise HTTPException(status_code=404, detail="VLAN nicht gefunden.")
 
-    await scan_vlan(vlan_id)
+    await scan_vlan(vlan_id, default_dns_servers=get_active_default_dns())
     referer = request.headers.get("referer")
     target_url = (
         f"/vlan/{vlan_id}" if referer and f"/vlan/{vlan_id}" in referer else "/"
@@ -214,7 +245,7 @@ async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
 
 @app.post("/scan-all")
 async def trigger_scan_all() -> RedirectResponse:
-    await scan_all_vlans()
+    await scan_all_vlans(default_dns_servers=get_active_default_dns())
     return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
 
 
@@ -241,26 +272,113 @@ async def vlan_detail(
 
         clean_q = q.strip()
         if clean_q:
-            sql += " AND (ip LIKE ? OR COALESCE(dns_hostname, '') LIKE ?)"
+            sql += """
+                AND (
+                    ip LIKE ?
+                    OR COALESCE(mac_address, '') LIKE ?
+                    OR COALESCE(dns_hostname, '') LIKE ?
+                    OR COALESCE(custom_hostname, '') LIKE ?
+                    OR COALESCE(note, '') LIKE ?
+                    OR COALESCE(patch_panel, '') LIKE ?
+                    OR COALESCE(switch_port, '') LIKE ?
+                    OR COALESCE(switch_name, '') LIKE ?
+                    OR COALESCE(cable_label, '') LIKE ?
+                )
+            """
             like_val = f"%{clean_q}%"
-            params.extend([like_val, like_val])
+            params.extend([like_val] * 9)
 
         sql += " ORDER BY id ASC"
-        ips = [dict(r) for r in conn.execute(sql, params).fetchall()]
+        raw_ips = [dict(r) for r in conn.execute(sql, params).fetchall()]
     finally:
         conn.close()
+
+    ips: list[dict[str, Any]] = []
+    for item in raw_ips:
+        auto_dns = (item.get("dns_hostname") or "").strip()
+        manual_dns = (item.get("custom_hostname") or "").strip()
+        display_dns = auto_dns or manual_dns
+        ips.append(
+            {
+                **item,
+                "auto_dns": auto_dns,
+                "manual_dns": manual_dns,
+                "display_dns": display_dns,
+            }
+        )
+
+    vlan_dict = dict(vlan)
+    effective_dns_list = get_configured_dns_servers(
+        vlan_dict.get("dns_servers"),
+        default_dns_servers=get_active_default_dns(),
+    )
 
     return templates.TemplateResponse(
         request=request,
         name="vlan_detail.html",
         context={
             "app_title": get_app_title(),
-            "vlan": dict(vlan),
+            "vlan": vlan_dict,
+            "effective_dns_servers": effective_dns_list,
             "ips": ips,
             "q": clean_q,
             "status_filter": status_filter,
             "focus_ip": focus_ip.strip(),
         },
+    )
+
+
+@app.post("/ips/{ip_id}/update")
+async def update_ip_details(
+    ip_id: int,
+    request: Request,
+    custom_hostname: str = Form(default=""),
+    note: str = Form(default=""),
+    patch_panel: str = Form(default=""),
+    switch_port: str = Form(default=""),
+    switch_name: str = Form(default=""),
+    cable_label: str = Form(default=""),
+) -> RedirectResponse:
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, vlan_id, ip FROM ips WHERE id = ?", (ip_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="IP-Eintrag nicht gefunden.")
+
+        conn.execute(
+            """
+            UPDATE ips
+            SET
+                custom_hostname = ?,
+                note = ?,
+                patch_panel = ?,
+                switch_port = ?,
+                switch_name = ?,
+                cable_label = ?
+            WHERE id = ?
+            """,
+            (
+                custom_hostname.strip(),
+                note.strip(),
+                patch_panel.strip(),
+                switch_port.strip(),
+                switch_name.strip(),
+                cable_label.strip(),
+                ip_id,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    referer = request.headers.get("referer")
+    if referer and "/vlan/" in referer:
+        return RedirectResponse(url=referer, status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(
+        url=f"/vlan/{row['vlan_id']}?focus_ip={row['ip']}#ip-{row['ip'].replace('.', '-')}",
+        status_code=status.HTTP_303_SEE_OTHER,
     )
 
 
@@ -296,12 +414,14 @@ async def release_ip(ip_id: int, request: Request) -> RedirectResponse:
 
 @app.get("/settings")
 async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
+    raw_defaults = get_setting("default_dns_servers", ", ".join(DEFAULT_DNS_SERVERS))
     raw_dns = get_setting("dns_servers", ", ".join(DEFAULT_DNS_SERVERS))
     return templates.TemplateResponse(
         request=request,
         name="settings.html",
         context={
             "app_title": get_app_title(),
+            "default_dns_servers": raw_defaults,
             "dns_servers": raw_dns,
             "saved": bool(saved),
         },
@@ -311,17 +431,21 @@ async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
 @app.post("/settings")
 async def save_settings(
     app_title: str = Form(default="ws-ipam"),
+    default_dns_servers: str = Form(default=""),
     dns_servers: str = Form(default=""),
 ) -> RedirectResponse:
     clean_title = app_title.strip() or "ws-ipam"
-    parts = [
-        p.strip()
-        for p in dns_servers.replace(";", ",").replace("\n", ",").split(",")
-        if p.strip()
-    ]
-    clean_dns = ", ".join(parts) if parts else ", ".join(DEFAULT_DNS_SERVERS)
+
+    default_parts = parse_dns_list(default_dns_servers)
+    clean_defaults = (
+        ", ".join(default_parts) if default_parts else ", ".join(DEFAULT_DNS_SERVERS)
+    )
+
+    dns_parts = parse_dns_list(dns_servers)
+    clean_dns = ", ".join(dns_parts) if dns_parts else clean_defaults
 
     set_setting("app_title", clean_title)
+    set_setting("default_dns_servers", clean_defaults)
     set_setting("dns_servers", clean_dns)
     return RedirectResponse(
         url="/settings?saved=1", status_code=status.HTTP_303_SEE_OTHER
