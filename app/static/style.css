@@ -200,7 +200,7 @@ button.primary:hover {
 
 .subnet-card thead th {
   position: sticky;
-  top: 56px;
+  top: 60px;
   z-index: 5;
   background: #1a1a1a;
   box-shadow: inset 0 -1px 0 #2b2f42;
