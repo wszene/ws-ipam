@@ -468,3 +468,12 @@ async def save_settings(
     return RedirectResponse(
         url="/settings?saved=1", status_code=status.HTTP_303_SEE_OTHER
     )
+
+
+@app.post("/logout")
+async def logout(request: Request) -> RedirectResponse:
+    if hasattr(request, "session"):
+        request.session.clear()
+    response = RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+    response.delete_cookie("session")
+    return response
