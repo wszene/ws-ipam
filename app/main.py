@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import os
 from contextlib import asynccontextmanager
 from typing import Any
@@ -24,6 +26,43 @@ from app.scanner import (
 )
 
 BACKGROUND_SCAN_INTERVAL = int(os.getenv("BACKGROUND_SCAN_INTERVAL", "300"))
+
+AUTH_USER = os.getenv("APP_USERNAME", os.getenv("AUTH_USER", "admin"))
+AUTH_PASS = os.getenv("APP_PASSWORD", os.getenv("AUTH_PASS", ""))
+AUTH_SECRET = os.getenv("APP_SECRET", os.getenv("SECRET_KEY", "ws-ipam-change-me"))
+AUTH_COOKIE_NAME = "ws_ipam_session"
+
+
+def _make_auth_token(username: str) -> str:
+    sig = hmac.new(
+        AUTH_SECRET.encode("utf-8"),
+        username.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{username}:{sig}"
+
+
+def _is_authenticated(request: Request) -> bool:
+    if not AUTH_PASS:
+        return True
+    token = request.cookies.get(AUTH_COOKIE_NAME, "")
+    if ":" not in token:
+        return False
+    username, sig = token.split(":", 1)
+    expected_sig = hmac.new(
+        AUTH_SECRET.encode("utf-8"),
+        username.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(username, AUTH_USER) and hmac.compare_digest(
+        sig, expected_sig
+    )
+
+
+def _require_auth(request: Request) -> RedirectResponse | None:
+    if not _is_authenticated(request):
+        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    return None
 
 
 def get_setting(key: str, default: str = "") -> str:
@@ -97,8 +136,65 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates = Jinja2Templates(directory="app/templates")
 
 
+@app.get("/login")
+async def login_page(request: Request) -> Any:
+    if AUTH_PASS and _is_authenticated(request):
+        return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={"app_title": get_app_title(), "error": ""},
+    )
+
+
+@app.post("/login")
+async def login_submit(
+    request: Request,
+    username: str = Form(default=""),
+    password: str = Form(default=""),
+) -> Any:
+    clean_user = username.strip()
+    if AUTH_PASS:
+        if clean_user != AUTH_USER or not hmac.compare_digest(password, AUTH_PASS):
+            return templates.TemplateResponse(
+                request=request,
+                name="login.html",
+                context={
+                    "app_title": get_app_title(),
+                    "error": "Benutzername oder Passwort ist falsch.",
+                },
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
+
+    response = RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+    response.set_cookie(
+        AUTH_COOKIE_NAME,
+        _make_auth_token(clean_user or AUTH_USER),
+        httponly=True,
+        samesite="lax",
+    )
+    return response
+
+
+@app.post("/logout")
+async def logout(request: Request) -> RedirectResponse:
+    try:
+        if "session" in request.scope:
+            request.session.clear()
+    except Exception:
+        pass
+    response = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    response.delete_cookie(AUTH_COOKIE_NAME)
+    response.delete_cookie("session")
+    return response
+
+
 @app.get("/")
 async def index(request: Request) -> Any:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
     conn = get_connection()
     try:
         vlans_raw = [
@@ -183,11 +279,16 @@ async def index(request: Request) -> Any:
 
 @app.post("/vlans/add")
 async def add_vlan(
+    request: Request,
     name: str = Form(...),
     vlan_id: int | None = Form(default=None),
     cidr: str = Form(...),
     dns_servers: list[str] = Form(default=[]),
 ) -> RedirectResponse:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
     clean_name = name.strip()
     clean_cidr = cidr.strip()
     if not clean_name or not clean_cidr:
@@ -223,7 +324,11 @@ async def add_vlan(
 
 
 @app.post("/vlans/{vlan_id}/delete")
-async def delete_vlan(vlan_id: int) -> RedirectResponse:
+async def delete_vlan(request: Request, vlan_id: int) -> RedirectResponse:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
     conn = get_connection()
     try:
         existing = conn.execute(
@@ -242,6 +347,10 @@ async def delete_vlan(vlan_id: int) -> RedirectResponse:
 
 @app.post("/scan/{vlan_id}")
 async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
     conn = get_connection()
     try:
         existing = conn.execute(
@@ -262,7 +371,11 @@ async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
 
 
 @app.post("/scan-all")
-async def trigger_scan_all() -> RedirectResponse:
+async def trigger_scan_all(request: Request) -> RedirectResponse:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
     await scan_all_vlans(default_dns_servers=get_active_default_dns())
     return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
 
@@ -275,6 +388,10 @@ async def vlan_detail(
     status_filter: str = Query(default="", alias="status"),
     focus_ip: str = Query(default=""),
 ) -> Any:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
     conn = get_connection()
     try:
         vlan = conn.execute("SELECT * FROM vlans WHERE id = ?", (vlan_id,)).fetchone()
@@ -357,6 +474,10 @@ async def update_ip_details(
     switch_name: str = Form(default=""),
     cable_label: str = Form(default=""),
 ) -> RedirectResponse:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
     conn = get_connection()
     try:
         row = conn.execute(
@@ -402,6 +523,10 @@ async def update_ip_details(
 
 @app.post("/ips/{ip_id}/release")
 async def release_ip(ip_id: int, request: Request) -> RedirectResponse:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
     conn = get_connection()
     try:
         row = conn.execute(
@@ -432,6 +557,10 @@ async def release_ip(ip_id: int, request: Request) -> RedirectResponse:
 
 @app.get("/settings")
 async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
     raw_defaults = get_setting("default_dns_servers", ", ".join(DEFAULT_DNS_SERVERS))
     raw_dns = get_setting("dns_servers", ", ".join(DEFAULT_DNS_SERVERS))
     return templates.TemplateResponse(
@@ -448,10 +577,15 @@ async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
 
 @app.post("/settings")
 async def save_settings(
+    request: Request,
     app_title: str = Form(default="ws-ipam"),
     default_dns_servers: str = Form(default=""),
     dns_servers: str = Form(default=""),
 ) -> RedirectResponse:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
     clean_title = app_title.strip() or "ws-ipam"
 
     default_parts = parse_dns_list(default_dns_servers)
@@ -478,5 +612,6 @@ async def logout(request: Request) -> RedirectResponse:
     except Exception:
         pass
     response = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    response.delete_cookie(AUTH_COOKIE_NAME)
     response.delete_cookie("session")
     return response
