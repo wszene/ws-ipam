@@ -71,12 +71,31 @@ def get_configured_dns_servers(
     return get_default_dns_servers(default_dns_servers)
 
 
+def get_max_fail_count() -> int:
+    fallback = max(1, MAX_FAIL_COUNT)
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT value FROM settings WHERE key = 'max_fail_count'"
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if not row or row["value"] is None:
+        return fallback
+    try:
+        val = int(str(row["value"]).strip())
+    except ValueError:
+        return fallback
+    return max(1, min(100, val))
+
+
 def parse_target_ips(target_spec: str) -> tuple[str, list[str]]:
     """
-    Akzeptiert entweder:
+        Akzeptiert entweder:
     - CIDR-Netz: z. B. '192.168.50.0/24'
     - IP-Bereich: z. B. '192.168.5.10-192.168.5.30' oder '192.168.5.10 - 192.168.5.30'
-    Gibt (normalisierte_bezeichnung, liste_von_ip_strings) zurück.
+        Gibt (normalisierte_bezeichnung, liste_von_ip_strings) zurück.
     """
     cleaned = target_spec.strip()
     if not cleaned:
@@ -319,6 +338,7 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
     dns_servers = get_configured_dns_servers(
         vlan["dns_servers"], default_dns_servers=default_dns_servers
     )
+    active_max_fail_count = get_max_fail_count()
     now_iso = datetime.now(timezone.utc).isoformat()
 
     for row in rows:
@@ -342,7 +362,7 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
                 new_fail_count = prev_fails + 1
                 new_status = (
                     "nicht_erreichbar"
-                    if new_fail_count >= MAX_FAIL_COUNT
+                    if new_fail_count >= active_max_fail_count
                     else row["status"]
                 )
             else:

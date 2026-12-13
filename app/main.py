@@ -16,6 +16,7 @@ from starlette import status
 from app.database import get_connection, init_db
 from app.scanner import (
     DEFAULT_DNS_SERVERS,
+    MAX_FAIL_COUNT,
     ensure_subnet_ips,
     get_configured_dns_servers,
     get_default_dns_servers,
@@ -26,6 +27,7 @@ from app.scanner import (
 )
 
 BACKGROUND_SCAN_INTERVAL = int(os.getenv("BACKGROUND_SCAN_INTERVAL", "300"))
+DEFAULT_MAX_FAIL_COUNT = MAX_FAIL_COUNT
 
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").strip().lower() in {
     "1",
@@ -113,6 +115,26 @@ def get_app_title() -> str:
     return title or "ws-ipam"
 
 
+def get_scan_interval_seconds() -> int:
+    fallback = max(10, BACKGROUND_SCAN_INTERVAL)
+    raw = get_setting("scan_interval_seconds", str(fallback)).strip()
+    try:
+        val = int(raw)
+    except ValueError:
+        return fallback
+    return max(10, min(86400, val))
+
+
+def get_max_fail_count_setting() -> int:
+    fallback = max(1, DEFAULT_MAX_FAIL_COUNT)
+    raw = get_setting("max_fail_count", str(fallback)).strip()
+    try:
+        val = int(raw)
+    except ValueError:
+        return fallback
+    return max(1, min(100, val))
+
+
 def get_active_default_dns() -> list[str]:
     return get_default_dns_servers()
 
@@ -125,7 +147,8 @@ def get_available_dns_options() -> list[str]:
 
 async def _background_scanner_loop() -> None:
     while True:
-        await asyncio.sleep(BACKGROUND_SCAN_INTERVAL)
+        interval = get_scan_interval_seconds()
+        await asyncio.sleep(interval)
         try:
             await scan_all_vlans(default_dns_servers=get_active_default_dns())
         except Exception as exc:
@@ -654,6 +677,8 @@ async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
         name="settings.html",
         context={
             "app_title": get_app_title(),
+            "scan_interval_seconds": get_scan_interval_seconds(),
+            "max_fail_count": get_max_fail_count_setting(),
             "default_dns_servers": raw_defaults,
             "dns_servers": raw_dns,
             "saved": bool(saved),
@@ -665,6 +690,8 @@ async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
 async def save_settings(
     request: Request,
     app_title: str = Form(default="ws-ipam"),
+    scan_interval_seconds: str = Form(default=""),
+    max_fail_count: str = Form(default=""),
     default_dns_servers: str = Form(default=""),
     dns_servers: str = Form(default=""),
 ) -> RedirectResponse:
@@ -673,6 +700,18 @@ async def save_settings(
         return redirect
 
     clean_title = app_title.strip() or "ws-ipam"
+
+    try:
+        parsed_interval = int(scan_interval_seconds.strip())
+    except (ValueError, AttributeError):
+        parsed_interval = get_scan_interval_seconds()
+    clean_interval = max(10, min(86400, parsed_interval))
+
+    try:
+        parsed_fail_count = int(max_fail_count.strip())
+    except (ValueError, AttributeError):
+        parsed_fail_count = get_max_fail_count_setting()
+    clean_fail_count = max(1, min(100, parsed_fail_count))
 
     default_parts = parse_dns_list(default_dns_servers)
     clean_defaults = (
@@ -683,6 +722,8 @@ async def save_settings(
     clean_dns = ", ".join(dns_parts) if dns_parts else clean_defaults
 
     set_setting("app_title", clean_title)
+    set_setting("scan_interval_seconds", str(clean_interval))
+    set_setting("max_fail_count", str(clean_fail_count))
     set_setting("default_dns_servers", clean_defaults)
     set_setting("dns_servers", clean_dns)
     return RedirectResponse(

@@ -39,6 +39,34 @@
       </div>
 
       <div>
+        <label for="scan_interval_seconds" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Scan-Intervall (Sekunden)</label>
+        <input
+          id="scan_interval_seconds"
+          name="scan_interval_seconds"
+          type="number"
+          min="10"
+          max="86400"
+          step="1"
+          value="{{ scan_interval_seconds if scan_interval_seconds is defined else 300 }}"
+          style="width: 100%; max-width: 420px;"
+        />
+      </div>
+
+      <div>
+        <label for="max_fail_count" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Fehlversuche bis „nicht erreichbar“</label>
+        <input
+          id="max_fail_count"
+          name="max_fail_count"
+          type="number"
+          min="1"
+          max="100"
+          step="1"
+          value="{{ max_fail_count if max_fail_count is defined else 5 }}"
+          style="width: 100%; max-width: 420px;"
+        />
+      </div>
+
+      <div>
         <label for="default_dns_servers" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Default DNS-Server (Fallback für Scanner &amp; PTR, komma- oder zeilengetrennt)</label>
         <textarea
           id="default_dns_servers"
