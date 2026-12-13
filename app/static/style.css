@@ -600,3 +600,13 @@ dialog .modal-actions {
 .filter-form-spaced {
   margin-bottom: 14px;
 }
+
+.hint-manual {
+  color: #9aa0a6;
+  font-style: italic;
+  font-size: 0.9em;
+}
+
+.hint-muted {
+  color: #7a8088;
+}

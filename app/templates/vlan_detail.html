@@ -85,8 +85,24 @@
             >{{ item.ip }}</button>
             <span class="badge status-{{ item.status }} status-badge-inline">{{ item.status }}</span>
           </td>
-          <td><code>{{ item.mac_address or "-" }}</code></td>
-          <td>{{ item.display_dns or "-" }}</td>
+          <td>
+            {% if item.mac_address %}
+              <code>{{ item.mac_address }}</code>
+            {% elif item.status == "belegt" %}
+              <span class="hint-manual">bitte manuell eintragen</span>
+            {% else %}
+              <span class="hint-muted">-</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if item.display_dns %}
+              {{ item.display_dns }}
+            {% elif item.status == "belegt" %}
+              <span class="hint-manual">bitte manuell eintragen</span>
+            {% else %}
+              <span class="hint-muted">-</span>
+            {% endif %}
+          </td>
           <td>{{ item.note or "-" }}</td>
           <td>
             <div class="row-actions">
@@ -233,53 +249,4 @@
         });
       });
 
-      if (closeInfoTop && infoModal) closeInfoTop.addEventListener("click", () => infoModal.close());
-      if (closeInfoBtn && infoModal) closeInfoBtn.addEventListener("click", () => infoModal.close());
-      if (infoModal) {
-        infoModal.addEventListener("click", (ev) => {
-          if (ev.target === infoModal) infoModal.close();
-        });
-      }
-
-      const editModal = document.getElementById("editIpModal");
-      const editForm = document.getElementById("editIpForm");
-      const editTitle = document.getElementById("editIpTitle");
-      const closeEditTop = document.getElementById("closeEditIpTop");
-      const cancelEditBtn = document.getElementById("cancelEditIpBtn");
-
-      const inpHostname = document.getElementById("editCustomHostname");
-      const inpNote = document.getElementById("editNote");
-      const inpPatchPanel = document.getElementById("editPatchPanel");
-      const inpSwitchName = document.getElementById("editSwitchName");
-      const inpSwitchPort = document.getElementById("editSwitchPort");
-      const inpCableLabel = document.getElementById("editCableLabel");
-
-      document.querySelectorAll(".js-edit-ip-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const d = btn.dataset;
-          editForm.action = `/ips/${d.id}/update`;
-          editTitle.textContent = d.ip ? `IP bearbeiten: ${d.ip}` : "IP bearbeiten";
-          inpHostname.value = d.customHostname || "";
-          inpNote.value = d.note || "";
-          inpPatchPanel.value = d.patchPanel || "";
-          inpSwitchName.value = d.switchName || "";
-          inpSwitchPort.value = d.switchPort || "";
-          inpCableLabel.value = d.cableLabel || "";
-
-          if (editModal && typeof editModal.showModal === "function") {
-            editModal.showModal();
-          }
-        });
-      });
-
-      if (closeEditTop && editModal) closeEditTop.addEventListener("click", () => editModal.close());
-      if (cancelEditBtn && editModal) cancelEditBtn.addEventListener("click", () => editModal.close());
-      if (editModal) {
-        editModal.addEventListener("click", (ev) => {
-          if (ev.target === editModal) editModal.close();
-        });
-      }
-    })();
-  </script>
-</body>
-</html>
+      if (closeInfoTop && infoModal) closeInfoTop.addEventListener("
