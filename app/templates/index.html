@@ -5,6 +5,51 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - Übersicht</title>
   <link rel="stylesheet" href="/static/style.css" />
+  <style>
+    dialog.dns-modal {
+      background: #1a1a1a;
+      color: #eee;
+      border: 1px solid #3f435c;
+      border-radius: 10px;
+      padding: 18px 20px;
+      width: 100%;
+      max-width: 380px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
+    }
+    dialog.dns-modal::backdrop {
+      background: rgba(0, 0, 0, 0.72);
+    }
+    .dns-check-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 14px 0 18px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .dns-check-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: #141414;
+      border: 1px solid #2b2f42;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .dns-check-item input[type="checkbox"] {
+      margin: 0;
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+  </style>
 </head>
 <body>
   <header class="topbar">
@@ -21,33 +66,51 @@
 
     <div class="subnet-actions">
       <a href="/settings" class="btn-link">Settings</a>
-      <form method="post" action="/scan-all" class="inline" style="margin: 0; padding: 0; background: none; border: none;">
-        <button type="submit" class="primary">Alle Netze scannen</button>
-      </form>
       <form method="post" action="/logout" style="display: inline; margin: 0;">
         <button type="submit">Logout</button>
+      </form>
+      <form method="post" action="/scan-all" class="inline" style="margin: 0; padding: 0; background: none; border: none;">
+        <button type="submit" class="primary">Alle Netze scannen</button>
       </form>
     </div>
   </header>
 
-  <form method="post" action="/vlans/add" class="inline">
+  <form id="addAreaForm" method="post" action="/vlans/add" class="inline">
     <input type="text" name="name" placeholder="Name (z. B. 050-Clients)" required />
     <input type="number" name="vlan_id" min="1" max="4094" placeholder="VLAN-ID (optional)" />
     <input type="text" name="cidr" placeholder="CIDR oder Bereich (z. B. 192.168.5.10-192.168.5.30)" style="min-width: 280px;" required />
 
     {% if available_dns_servers %}
-    <div style="display: inline-flex; flex-direction: column; gap: 3px;">
-      <label for="dnsSelect" class="sub">DNS (Strg/Cmd für Mehrfachwahl)</label>
-      <select id="dnsSelect" name="dns_servers" multiple size="2" style="min-width: 170px;">
-        {% for srv in available_dns_servers %}
-        <option value="{{ srv }}">{{ srv }}</option>
-        {% endfor %}
-      </select>
-    </div>
+    <button type="button" id="openDnsModalBtn">DNS wählen (0)</button>
+    <div id="selectedDnsHiddenInputs"></div>
     {% endif %}
 
     <button type="submit" class="primary">Bereich hinzufügen</button>
   </form>
+
+  {% if available_dns_servers %}
+  <dialog id="dnsSelectModal" class="dns-modal">
+    <div class="subnet-header" style="margin-bottom: 6px;">
+      <strong style="font-size: 15px;">DNS-Server auswählen</strong>
+      <button type="button" id="closeDnsModalTop">✕</button>
+    </div>
+    <div class="sub">Ohne Auswahl greifen die Standard-/Settings-DNS-Server.</div>
+
+    <div class="dns-check-list">
+      {% for srv in available_dns_servers %}
+      <label class="dns-check-item">
+        <input type="checkbox" class="js-dns-checkbox" value="{{ srv }}" />
+        <code>{{ srv }}</code>
+      </label>
+      {% endfor %}
+    </div>
+
+    <div class="modal-actions">
+      <button type="button" id="clearDnsSelectionBtn">Leeren</button>
+      <button type="button" id="applyDnsSelectionBtn" class="primary">Übernehmen</button>
+    </div>
+  </dialog>
+  {% endif %}
 
   {% for v in vlans %}
   <section class="subnet-card">
@@ -94,5 +157,61 @@
     <span class="sub">Noch keine VLANs oder IP-Bereiche angelegt.</span>
   </section>
   {% endfor %}
+
+  {% if available_dns_servers %}
+  <script>
+    (function () {
+      const openBtn = document.getElementById("openDnsModalBtn");
+      const modal = document.getElementById("dnsSelectModal");
+      const closeTopBtn = document.getElementById("closeDnsModalTop");
+      const clearBtn = document.getElementById("clearDnsSelectionBtn");
+      const applyBtn = document.getElementById("applyDnsSelectionBtn");
+      const hiddenContainer = document.getElementById("selectedDnsHiddenInputs");
+      const checkboxes = Array.from(document.querySelectorAll(".js-dns-checkbox"));
+
+      let selectedValues = [];
+
+      function renderHiddenInputsAndLabel() {
+        hiddenContainer.innerHTML = "";
+        selectedValues.forEach((val) => {
+          const inp = document.createElement("input");
+          inp.type = "hidden";
+          inp.name = "dns_servers";
+          inp.value = val;
+          hiddenContainer.appendChild(inp);
+        });
+        openBtn.textContent = selectedValues.length
+          ? `DNS wählen (${selectedValues.length})`
+          : "DNS wählen (0)";
+      }
+
+      openBtn.addEventListener("click", () => {
+        checkboxes.forEach((cb) => {
+          cb.checked = selectedValues.includes(cb.value);
+        });
+        if (typeof modal.showModal === "function") {
+          modal.showModal();
+        }
+      });
+
+      clearBtn.addEventListener("click", () => {
+        checkboxes.forEach((cb) => {
+          cb.checked = false;
+        });
+      });
+
+      applyBtn.addEventListener("click", () => {
+        selectedValues = checkboxes.filter((cb) => cb.checked).map((cb) => cb.value);
+        renderHiddenInputsAndLabel();
+        modal.close();
+      });
+
+      closeTopBtn.addEventListener("click", () => modal.close());
+      modal.addEventListener("click", (ev) => {
+        if (ev.target === modal) modal.close();
+      });
+    })();
+  </script>
+  {% endif %}
 </body>
 </html>

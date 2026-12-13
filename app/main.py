@@ -472,8 +472,11 @@ async def save_settings(
 
 @app.post("/logout")
 async def logout(request: Request) -> RedirectResponse:
-    if hasattr(request, "session"):
-        request.session.clear()
+    try:
+        if "session" in request.scope:
+            request.session.clear()
+    except Exception:
+        pass
     response = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
     response.delete_cookie("session")
     return response
