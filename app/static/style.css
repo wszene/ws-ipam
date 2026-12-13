@@ -178,6 +178,24 @@ button.primary:hover {
   align-items: center;
 }
 
+.subnet-card table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.subnet-card th,
+.subnet-card td {
+  text-align: left;
+  vertical-align: middle;
+  padding: 8px 12px;
+}
+
+.input-search {
+  min-width: 260px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 .ip-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
