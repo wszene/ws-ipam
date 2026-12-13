@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import sqlite3
 
@@ -8,7 +10,18 @@ def get_connection() -> sqlite3.Connection:
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def _ensure_column(
+    conn: sqlite3.Connection, table: str, column: str, definition: str
+) -> None:
+    cols = {
+        row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+    }
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 def init_db() -> None:
@@ -20,10 +33,13 @@ def init_db() -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             vlan_id INTEGER,
-            cidr TEXT NOT NULL UNIQUE
+            cidr TEXT NOT NULL,
+            dns_servers TEXT NOT NULL DEFAULT ''
         )
         """
     )
+    _ensure_column(conn, "vlans", "dns_servers", "TEXT NOT NULL DEFAULT ''")
+
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS ips (
@@ -32,15 +48,29 @@ def init_db() -> None:
             ip TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'frei',
             fail_count INTEGER NOT NULL DEFAULT 0,
+            mac_address TEXT NOT NULL DEFAULT '',
             dns_hostname TEXT NOT NULL DEFAULT '',
             custom_hostname TEXT NOT NULL DEFAULT '',
             note TEXT NOT NULL DEFAULT '',
+            patch_panel TEXT NOT NULL DEFAULT '',
+            switch_port TEXT NOT NULL DEFAULT '',
+            switch_name TEXT NOT NULL DEFAULT '',
+            cable_label TEXT NOT NULL DEFAULT '',
             last_seen TEXT,
             UNIQUE(vlan_id, ip),
             FOREIGN KEY (vlan_id) REFERENCES vlans(id) ON DELETE CASCADE
         )
         """
     )
+    _ensure_column(conn, "ips", "mac_address", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "ips", "custom_hostname", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "ips", "note", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "ips", "patch_panel", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "ips", "switch_port", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "ips", "switch_name", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "ips", "cable_label", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "ips", "last_seen", "TEXT")
+
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS settings (
@@ -51,6 +81,12 @@ def init_db() -> None:
     )
     cur.execute(
         "INSERT OR IGNORE INTO settings (key, value) VALUES ('dns_servers', '')"
+    )
+    cur.execute(
+        "INSERT OR IGNORE INTO settings (key, value) VALUES ('app_title', 'ws-ipam')"
+    )
+    cur.execute(
+        "INSERT OR IGNORE INTO settings (key, value) VALUES ('default_dns_servers', '1.1.1.1, 9.9.9.9')"
     )
     conn.commit()
     conn.close()

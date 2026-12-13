@@ -105,16 +105,29 @@ async def index(request: Request) -> Any:
             dict(r)
             for r in conn.execute("SELECT * FROM vlans ORDER BY vlan_id, id").fetchall()
         ]
+        ip_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(ips)").fetchall()
+        }
+        selected_cols = [
+            col
+            for col in [
+                "id",
+                "vlan_id",
+                "ip",
+                "status",
+                "mac_address",
+                "dns_hostname",
+                "custom_hostname",
+                "note",
+                "fail_count",
+            ]
+            if col in ip_cols
+        ]
+        select_sql = ", ".join(selected_cols) if selected_cols else "*"
         ips_raw = [
             dict(r)
             for r in conn.execute(
-                """
-                SELECT
-                    id, vlan_id, ip, status, mac_address, dns_hostname,
-                    custom_hostname, note, fail_count
-                FROM ips
-                ORDER BY id ASC
-                """
+                f"SELECT {select_sql} FROM ips ORDER BY id ASC"
             ).fetchall()
         ]
     finally:
@@ -128,7 +141,12 @@ async def index(request: Request) -> Any:
             item.get("custom_hostname") or ""
         ).strip()
         ips_by_vlan.setdefault(vid, []).append(
-            {**item, "last_octet": last_octet, "effective_dns": effective_dns}
+            {
+                **item,
+                "mac_address": item.get("mac_address") or "",
+                "last_octet": last_octet,
+                "effective_dns": effective_dns,
+            }
         )
 
     vlans: list[dict[str, Any]] = []
