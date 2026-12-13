@@ -184,6 +184,16 @@ button.primary:hover {
   border: 1px solid #d3a72a;
 }
 
+.filter-form-spaced {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: #1a1a1a;
+  padding: 10px 0;
+  margin-bottom: 0;
+  border-bottom: 1px solid #2b2f42;
+}
+
 .subnet-card thead th {
   position: sticky;
   top: 56px;
@@ -197,6 +207,7 @@ button.primary:hover {
   text-align: left;
   vertical-align: middle;
   padding: 8px 12px;
+  border: 1px solid #d3a72a;
 }
 
 .subnet-card tbody tr:nth-child(odd) {
