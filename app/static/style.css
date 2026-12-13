@@ -194,21 +194,31 @@ button.primary:hover {
   border-bottom: 1px solid #2b2f42;
 }
 
+.subnet-card thead {
+  border: 1px solid #d3a72a;
+}
+
 .subnet-card thead th {
   position: sticky;
   top: 56px;
   z-index: 5;
   background: #1a1a1a;
   box-shadow: inset 0 -1px 0 #2b2f42;
-  border-top: 1px solid #d3a72a;
 }
 
 .subnet-card th,
 .subnet-card td {
-  text-align: left;
   vertical-align: middle;
   padding: 8px 12px;
   border: 1px solid #d3a72a;
+}
+
+.subnet-card th {
+  text-align: center;
+}
+
+.subnet-card td {
+  text-align: left;
 }
 
 .subnet-card tbody tr:nth-child(odd) {
