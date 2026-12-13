@@ -27,15 +27,30 @@ from app.scanner import (
 
 BACKGROUND_SCAN_INTERVAL = int(os.getenv("BACKGROUND_SCAN_INTERVAL", "300"))
 
-AUTH_USER = os.getenv("APP_USERNAME", os.getenv("AUTH_USER", "admin"))
-AUTH_PASS = os.getenv("APP_PASSWORD", os.getenv("AUTH_PASS", ""))
-AUTH_SECRET = os.getenv("APP_SECRET", os.getenv("SECRET_KEY", "ws-ipam-change-me"))
+AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+AUTH_USER = os.getenv("AUTH_USER", os.getenv("APP_USERNAME", "admin")).strip()
+AUTH_PASSWORD = os.getenv("AUTH_PASSWORD", os.getenv("APP_PASSWORD", ""))
+SESSION_SECRET = (
+    os.getenv("SESSION_SECRET", os.getenv("APP_SECRET", "ws-ipam-change-me"))
+    .split("#", 1)[0]
+    .strip()
+)
+SESSION_MAX_AGE_SECONDS = int(os.getenv("SESSION_MAX_AGE_SECONDS", "86400"))
 AUTH_COOKIE_NAME = "ws_ipam_session"
+
+
+def _auth_is_active() -> bool:
+    return AUTH_ENABLED and bool(AUTH_PASSWORD)
 
 
 def _make_auth_token(username: str) -> str:
     sig = hmac.new(
-        AUTH_SECRET.encode("utf-8"),
+        SESSION_SECRET.encode("utf-8"),
         username.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
@@ -43,14 +58,14 @@ def _make_auth_token(username: str) -> str:
 
 
 def _is_authenticated(request: Request) -> bool:
-    if not AUTH_PASS:
+    if not _auth_is_active():
         return True
     token = request.cookies.get(AUTH_COOKIE_NAME, "")
     if ":" not in token:
         return False
     username, sig = token.split(":", 1)
     expected_sig = hmac.new(
-        AUTH_SECRET.encode("utf-8"),
+        SESSION_SECRET.encode("utf-8"),
         username.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
@@ -138,7 +153,7 @@ templates = Jinja2Templates(directory="app/templates")
 
 @app.get("/login")
 async def login_page(request: Request) -> Any:
-    if AUTH_PASS and _is_authenticated(request):
+    if _auth_is_active() and _is_authenticated(request):
         return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
     return templates.TemplateResponse(
         request=request,
@@ -154,8 +169,8 @@ async def login_submit(
     password: str = Form(default=""),
 ) -> Any:
     clean_user = username.strip()
-    if AUTH_PASS:
-        if clean_user != AUTH_USER or not hmac.compare_digest(password, AUTH_PASS):
+    if _auth_is_active():
+        if clean_user != AUTH_USER or not hmac.compare_digest(password, AUTH_PASSWORD):
             return templates.TemplateResponse(
                 request=request,
                 name="login.html",
@@ -170,8 +185,10 @@ async def login_submit(
     response.set_cookie(
         AUTH_COOKIE_NAME,
         _make_auth_token(clean_user or AUTH_USER),
+        max_age=SESSION_MAX_AGE_SECONDS,
         httponly=True,
         samesite="lax",
+        path="/",
     )
     return response
 
@@ -184,8 +201,8 @@ async def logout(request: Request) -> RedirectResponse:
     except Exception:
         pass
     response = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
-    response.delete_cookie(AUTH_COOKIE_NAME)
-    response.delete_cookie("session")
+    response.delete_cookie(AUTH_COOKIE_NAME, path="/", samesite="lax")
+    response.delete_cookie("session", path="/", samesite="lax")
     return response
 
 
@@ -612,6 +629,6 @@ async def logout(request: Request) -> RedirectResponse:
     except Exception:
         pass
     response = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
-    response.delete_cookie(AUTH_COOKIE_NAME)
-    response.delete_cookie("session")
+    response.delete_cookie(AUTH_COOKIE_NAME, path="/", samesite="lax")
+    response.delete_cookie("session", path="/", samesite="lax")
     return response
