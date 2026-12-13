@@ -5,90 +5,53 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - {{ vlan.name }}</title>
   <link rel="stylesheet" href="/static/style.css" />
-  <style>
-    dialog.ip-modal {
-      background: #1a1a1a;
-      color: #eee;
-      border: 1px solid #3f435c;
-      border-radius: 10px;
-      padding: 20px;
-      width: 100%;
-      max-width: 520px;
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
-    }
-    dialog.ip-modal::backdrop {
-      background: rgba(0, 0, 0, 0.72);
-    }
-    .modal-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
-      margin: 14px 0 18px;
-    }
-    .modal-field label {
-      display: block;
-      font-size: 12px;
-      color: #cbd5e1;
-      margin-bottom: 4px;
-    }
-    .modal-field input {
-      width: 100%;
-    }
-    .modal-readonly {
-      background: #121212;
-      border: 1px solid #2b2b2b;
-      border-radius: 5px;
-      padding: 7px 10px;
-      font-size: 13px;
-      color: #9ca3af;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-  </style>
 </head>
 <body>
   <header class="topbar">
     <div>
       <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
       <span class="sub">
-        {{ vlan.name }}{% if vlan.vlan_id %} (VLAN {{ vlan.vlan_id }}){% endif %} &middot; {{ vlan.cidr }}
+        &middot; {{ vlan.name }}
+        {% if vlan.vlan_id %}&middot; VLAN {{ vlan.vlan_id }}{% endif %}
+        &middot; {{ vlan.cidr }}
         {% if effective_dns_servers %}&middot; DNS: {{ effective_dns_servers | join(", ") }}{% endif %}
       </span>
-    </div>
-
-    <div class="legend">
-      <span class="badge status-belegt"><span class="swatch"></span>Belegt</span>
-      <span class="badge status-nicht_erreichbar"><span class="swatch"></span>Nicht erreichbar</span>
-      <span class="badge status-frei"><span class="swatch"></span>Frei</span>
     </div>
 
     <div class="subnet-actions">
       <a href="/" class="btn-link">Übersicht</a>
       <a href="/settings" class="btn-link">Settings</a>
-      <form method="post" action="/scan/{{ vlan.id }}" style="display: inline; margin: 0;">
+      <form method="post" action="/scan/{{ vlan.id }}" class="inline-form">
         <button type="submit" class="primary">Jetzt scannen</button>
+      </form>
+      <form method="post" action="/logout" class="inline-form">
+        <button type="submit">Logout</button>
       </form>
     </div>
   </header>
 
-  <form method="get" action="/vlan/{{ vlan.id }}" class="inline">
-    <input type="text" name="q" value="{{ q or '' }}" placeholder="IP, MAC, DNS, Notiz, Port suchen..." />
-    <select name="status">
-      <option value="" {% if not status_filter %}selected{% endif %}>Alle Status</option>
-      <option value="belegt" {% if status_filter == 'belegt' %}selected{% endif %}>Nur Belegt</option>
-      <option value="nicht_erreichbar" {% if status_filter == 'nicht_erreichbar' %}selected{% endif %}>Nur Nicht erreichbar</option>
-      <option value="frei" {% if status_filter == 'frei' %}selected{% endif %}>Nur Frei</option>
-    </select>
-    <button type="submit">Filtern</button>
-    <a href="/vlan/{{ vlan.id }}" class="btn-link">Zurücksetzen</a>
-  </form>
-
   <section class="subnet-card">
-    <table class="ip-table">
+    <form method="get" action="/vlan/{{ vlan.id }}" class="inline filter-form-spaced">
+      <input
+        type="text"
+        name="q"
+        value="{{ q }}"
+        placeholder="Suche nach IP, MAC, DNS, Notiz, Switch, Port..."
+        class="input-search"
+      />
+      <select name="status">
+        <option value="" {% if not status_filter %}selected{% endif %}>Alle Status</option>
+        <option value="belegt" {% if status_filter == "belegt" %}selected{% endif %}>Belegt</option>
+        <option value="nicht_erreichbar" {% if status_filter == "nicht_erreichbar" %}selected{% endif %}>Nicht erreichbar</option>
+        <option value="frei" {% if status_filter == "frei" %}selected{% endif %}>Frei</option>
+      </select>
+      <button type="submit" class="primary">Filtern</button>
+      {% if q or status_filter %}
+      <a href="/vlan/{{ vlan.id }}" class="btn-link">Zurücksetzen</a>
+      {% endif %}
+    </form>
+
+    <table>
       <thead>
         <tr>
           <th>IP-Adresse</th>
@@ -100,44 +63,47 @@
       </thead>
       <tbody>
         {% for item in ips %}
-        <tr id="ip-{{ item.ip | replace('.', '-') }}" class="row-{{ item.status }}{% if focus_ip and focus_ip == item.ip %} row-focus{% endif %}">
+        {% set row_id = "ip-" ~ (item.ip | replace(".", "-")) %}
+        <tr
+          id="{{ row_id }}"
+          class="{% if focus_ip and focus_ip == item.ip %}highlight-row{% endif %}"
+        >
           <td>
-            <code>{{ item.ip }}</code>
-            <span class="badge status-{{ item.status }}" style="margin-left: 6px;"><span class="swatch"></span>{{ item.status }}</span>
+            <button
+              type="button"
+              class="ip-info-trigger js-ip-info-btn"
+              data-ip="{{ item.ip }}"
+              data-status="{{ item.status or '' }}"
+              data-mac="{{ item.mac_address or '' }}"
+              data-auto-dns="{{ item.auto_dns or item.dns_hostname or '' }}"
+              data-manual-dns="{{ item.manual_dns or item.custom_hostname or '' }}"
+              data-note="{{ item.note or '' }}"
+              data-patch-panel="{{ item.patch_panel or '' }}"
+              data-switch-name="{{ item.switch_name or '' }}"
+              data-switch-port="{{ item.switch_port or '' }}"
+              data-cable-label="{{ item.cable_label or '' }}"
+            >{{ item.ip }}</button>
+            <span class="badge status-{{ item.status }} status-badge-inline">{{ item.status }}</span>
           </td>
           <td><code>{{ item.mac_address or "-" }}</code></td>
-          <td>
-            {% if item.auto_dns %}
-              <span>{{ item.auto_dns }}</span>
-              {% if item.manual_dns and item.manual_dns != item.auto_dns %}
-                <span class="sub">({{ item.manual_dns }})</span>
-              {% endif %}
-            {% elif item.manual_dns %}
-              <span>{{ item.manual_dns }}</span>
-            {% else %}
-              <span class="sub">-</span>
-            {% endif %}
-          </td>
+          <td>{{ item.display_dns or "-" }}</td>
           <td>{{ item.note or "-" }}</td>
           <td>
-            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+            <div class="row-actions">
               <button
                 type="button"
-                class="js-edit-ip"
+                class="js-edit-ip-btn"
                 data-id="{{ item.id }}"
                 data-ip="{{ item.ip }}"
-                data-mac="{{ item.mac_address or '-' }}"
-                data-auto-dns="{{ item.auto_dns or '' }}"
                 data-custom-hostname="{{ item.custom_hostname or '' }}"
                 data-note="{{ item.note or '' }}"
                 data-patch-panel="{{ item.patch_panel or '' }}"
-                data-switch-port="{{ item.switch_port or '' }}"
                 data-switch-name="{{ item.switch_name or '' }}"
+                data-switch-port="{{ item.switch_port or '' }}"
                 data-cable-label="{{ item.cable_label or '' }}"
-              >Edit</button>
-
+              >Bearbeiten</button>
               {% if item.status != "frei" %}
-              <form method="post" action="/ips/{{ item.id }}/release" style="display: inline; margin: 0;">
+              <form method="post" action="/ips/{{ item.id }}/release" class="inline-form">
                 <button type="submit" class="release">Freigeben</button>
               </form>
               {% endif %}
@@ -146,65 +112,69 @@
         </tr>
         {% else %}
         <tr>
-          <td colspan="5" class="sub">Keine passenden IP-Einträge gefunden.</td>
+          <td colspan="5" class="sub">Keine IP-Einträge für diesen Filter gefunden.</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </section>
 
-  <dialog id="ipEditModal" class="ip-modal">
-    <form id="ipEditForm" method="post" action="">
-      <div class="subnet-header" style="margin-bottom: 6px;">
-        <strong id="modalTitle" style="font-size: 16px;">IP-Details</strong>
-        <button type="button" id="modalCloseTop">✕</button>
+  <dialog id="ipInfoModal" class="ip-dialog">
+    <div class="subnet-header modal-header-compact">
+      <strong id="ipInfoTitle" class="modal-title">Host-Informationen</strong>
+      <button type="button" id="closeIpInfoTop">✕</button>
+    </div>
+
+    <div id="ipInfoEmpty" class="sub modal-empty-note" hidden>
+      Keine ausgefüllten Host-Informationen vorhanden.
+    </div>
+
+    <dl id="ipInfoFields" class="ip-info-grid"></dl>
+
+    <div class="modal-actions">
+      <button type="button" id="closeIpInfoBtn" class="primary">Schließen</button>
+    </div>
+  </dialog>
+
+  <dialog id="editIpModal" class="ip-dialog">
+    <div class="subnet-header modal-header-spaced">
+      <strong id="editIpTitle" class="modal-title">IP bearbeiten</strong>
+      <button type="button" id="closeEditIpTop">✕</button>
+    </div>
+
+    <form id="editIpForm" method="post" action="">
+      <div class="modal-field">
+        <label for="editCustomHostname">Manueller DNS / Hostname</label>
+        <input id="editCustomHostname" type="text" name="custom_hostname" />
       </div>
-      <div class="sub" id="modalAutoDnsInfo"></div>
 
-      <div class="modal-grid">
-        <div class="modal-field">
-          <label>IP-Adresse (fest)</label>
-          <div id="modalIpReadonly" class="modal-readonly">-</div>
-        </div>
+      <div class="modal-field">
+        <label for="editNote">Notiz</label>
+        <input id="editNote" type="text" name="note" />
+      </div>
 
-        <div class="modal-field">
-          <label>MAC-Adresse (ausgelesen / fest)</label>
-          <div id="modalMacReadonly" class="modal-readonly">-</div>
-        </div>
+      <div class="modal-field">
+        <label for="editPatchPanel">Patchpanel</label>
+        <input id="editPatchPanel" type="text" name="patch_panel" />
+      </div>
 
-        <div class="modal-field">
-          <label for="modalCustomHostname">DNS-Name (manuell)</label>
-          <input id="modalCustomHostname" name="custom_hostname" type="text" placeholder="z. B. host01.intern.lan" />
-        </div>
+      <div class="modal-field">
+        <label for="editSwitchName">Switchname</label>
+        <input id="editSwitchName" type="text" name="switch_name" />
+      </div>
 
-        <div class="modal-field">
-          <label for="modalNote">Notiz</label>
-          <input id="modalNote" name="note" type="text" placeholder="z. B. Proxmox Node 1" />
-        </div>
+      <div class="modal-field">
+        <label for="editSwitchPort">Switchport</label>
+        <input id="editSwitchPort" type="text" name="switch_port" />
+      </div>
 
-        <div class="modal-field">
-          <label for="modalPatchPanel">Panelnummer</label>
-          <input id="modalPatchPanel" name="patch_panel" type="text" placeholder="z. B. PP-01" />
-        </div>
-
-        <div class="modal-field">
-          <label for="modalSwitchPort">Switchport</label>
-          <input id="modalSwitchPort" name="switch_port" type="text" placeholder="z. B. Gi1/0/12" />
-        </div>
-
-        <div class="modal-field">
-          <label for="modalSwitchName">Switchname</label>
-          <input id="modalSwitchName" name="switch_name" type="text" placeholder="z. B. sw-core-01" />
-        </div>
-
-        <div class="modal-field">
-          <label for="modalCableLabel">Kabellabel</label>
-          <input id="modalCableLabel" name="cable_label" type="text" placeholder="z. B. KBL-0042" />
-        </div>
+      <div class="modal-field">
+        <label for="editCableLabel">Kabellabel</label>
+        <input id="editCableLabel" type="text" name="cable_label" />
       </div>
 
       <div class="modal-actions">
-        <button type="button" id="modalCancelBtn">Abbrechen</button>
+        <button type="button" id="cancelEditIpBtn">Abbrechen</button>
         <button type="submit" class="primary">Speichern</button>
       </div>
     </form>
@@ -212,52 +182,103 @@
 
   <script>
     (function () {
-      const modal = document.getElementById("ipEditModal");
-      const form = document.getElementById("ipEditForm");
-      const titleEl = document.getElementById("modalTitle");
-      const autoDnsInfoEl = document.getElementById("modalAutoDnsInfo");
-      const ipReadonlyEl = document.getElementById("modalIpReadonly");
-      const macReadonlyEl = document.getElementById("modalMacReadonly");
-      const customHostnameInput = document.getElementById("modalCustomHostname");
-      const noteInput = document.getElementById("modalNote");
-      const patchPanelInput = document.getElementById("modalPatchPanel");
-      const switchPortInput = document.getElementById("modalSwitchPort");
-      const switchNameInput = document.getElementById("modalSwitchName");
-      const cableLabelInput = document.getElementById("modalCableLabel");
+      const infoModal = document.getElementById("ipInfoModal");
+      const infoTitle = document.getElementById("ipInfoTitle");
+      const infoFields = document.getElementById("ipInfoFields");
+      const infoEmpty = document.getElementById("ipInfoEmpty");
+      const closeInfoTop = document.getElementById("closeIpInfoTop");
+      const closeInfoBtn = document.getElementById("closeIpInfoBtn");
 
-      document.querySelectorAll(".js-edit-ip").forEach((btn) => {
+      const fieldDefs = [
+        ["IP-Adresse", "ip"],
+        ["Status", "status"],
+        ["MAC-Adresse", "mac"],
+        ["DNS (Auto/PTR)", "autoDns"],
+        ["DNS (Manuell)", "manualDns"],
+        ["Notiz", "note"],
+        ["Patchpanel", "patchPanel"],
+        ["Switch", "switchName"],
+        ["Switchport", "switchPort"],
+        ["Kabellabel", "cableLabel"],
+      ];
+
+      document.querySelectorAll(".js-ip-info-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const id = btn.dataset.id;
-          const ip = btn.dataset.ip || "";
-          const mac = btn.dataset.mac || "-";
-          const autoDns = btn.dataset.autoDns || "";
+          const d = btn.dataset;
+          infoTitle.textContent = d.ip ? `Host-Info: ${d.ip}` : "Host-Informationen";
+          infoFields.innerHTML = "";
+          let count = 0;
 
-          form.action = `/ips/${id}/update`;
-          titleEl.textContent = `Details zu ${ip}`;
-          autoDnsInfoEl.textContent = autoDns
-            ? `Automatischer DNS/PTR: ${autoDns}`
-            : "Kein automatischer DNS/PTR erkannt – manueller DNS-Name wird verwendet.";
-          ipReadonlyEl.textContent = ip;
-          macReadonlyEl.textContent = mac;
+          fieldDefs.forEach(([label, key]) => {
+            const val = (d[key] || "").trim();
+            if (!val) return;
+            count += 1;
 
-          customHostnameInput.value = btn.dataset.customHostname || "";
-          noteInput.value = btn.dataset.note || "";
-          patchPanelInput.value = btn.dataset.patchPanel || "";
-          switchPortInput.value = btn.dataset.switchPort || "";
-          switchNameInput.value = btn.dataset.switchName || "";
-          cableLabelInput.value = btn.dataset.cableLabel || "";
+            const dt = document.createElement("dt");
+            dt.textContent = label;
 
-          if (typeof modal.showModal === "function") {
-            modal.showModal();
+            const dd = document.createElement("dd");
+            dd.textContent = val;
+
+            infoFields.appendChild(dt);
+            infoFields.appendChild(dd);
+          });
+
+          infoEmpty.hidden = count !== 0;
+          infoFields.hidden = count === 0;
+
+          if (infoModal && typeof infoModal.showModal === "function") {
+            infoModal.showModal();
           }
         });
       });
 
-      document.getElementById("modalCancelBtn").addEventListener("click", () => modal.close());
-      document.getElementById("modalCloseTop").addEventListener("click", () => modal.close());
-      modal.addEventListener("click", (ev) => {
-        if (ev.target === modal) modal.close();
+      if (closeInfoTop && infoModal) closeInfoTop.addEventListener("click", () => infoModal.close());
+      if (closeInfoBtn && infoModal) closeInfoBtn.addEventListener("click", () => infoModal.close());
+      if (infoModal) {
+        infoModal.addEventListener("click", (ev) => {
+          if (ev.target === infoModal) infoModal.close();
+        });
+      }
+
+      const editModal = document.getElementById("editIpModal");
+      const editForm = document.getElementById("editIpForm");
+      const editTitle = document.getElementById("editIpTitle");
+      const closeEditTop = document.getElementById("closeEditIpTop");
+      const cancelEditBtn = document.getElementById("cancelEditIpBtn");
+
+      const inpHostname = document.getElementById("editCustomHostname");
+      const inpNote = document.getElementById("editNote");
+      const inpPatchPanel = document.getElementById("editPatchPanel");
+      const inpSwitchName = document.getElementById("editSwitchName");
+      const inpSwitchPort = document.getElementById("editSwitchPort");
+      const inpCableLabel = document.getElementById("editCableLabel");
+
+      document.querySelectorAll(".js-edit-ip-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const d = btn.dataset;
+          editForm.action = `/ips/${d.id}/update`;
+          editTitle.textContent = d.ip ? `IP bearbeiten: ${d.ip}` : "IP bearbeiten";
+          inpHostname.value = d.customHostname || "";
+          inpNote.value = d.note || "";
+          inpPatchPanel.value = d.patchPanel || "";
+          inpSwitchName.value = d.switchName || "";
+          inpSwitchPort.value = d.switchPort || "";
+          inpCableLabel.value = d.cableLabel || "";
+
+          if (editModal && typeof editModal.showModal === "function") {
+            editModal.showModal();
+          }
+        });
       });
+
+      if (closeEditTop && editModal) closeEditTop.addEventListener("click", () => editModal.close());
+      if (cancelEditBtn && editModal) cancelEditBtn.addEventListener("click", () => editModal.close());
+      if (editModal) {
+        editModal.addEventListener("click", (ev) => {
+          if (ev.target === editModal) editModal.close();
+        });
+      }
     })();
   </script>
 </body>

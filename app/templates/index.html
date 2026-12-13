@@ -5,62 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - Übersicht</title>
   <link rel="stylesheet" href="/static/style.css" />
-  <style>
-    dialog.dns-modal {
-      background: #1a1a1a;
-      color: #eee;
-      border: 1px solid #3f435c;
-      border-radius: 10px;
-      padding: 18px 20px;
-      width: 100%;
-      max-width: 420px;
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
-    }
-    dialog.dns-modal::backdrop {
-      background: rgba(0, 0, 0, 0.72);
-    }
-    .dns-check-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin: 14px 0 18px;
-      max-height: 260px;
-      overflow-y: auto;
-    }
-    .dns-check-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 8px;
-      border-radius: 6px;
-      background: #141414;
-      border: 1px solid #2b2f42;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .dns-check-item input[type="checkbox"] {
-      margin: 0;
-      width: 15px;
-      height: 15px;
-      cursor: pointer;
-    }
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-      margin-top: 14px;
-    }
-    .modal-field {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      margin-bottom: 10px;
-    }
-    .modal-field label {
-      font-size: 12px;
-      color: #cbd5e1;
-    }
-  </style>
 </head>
 <body>
   <header class="topbar">
@@ -77,11 +21,11 @@
 
     <div class="subnet-actions">
       <a href="/settings" class="btn-link">Settings</a>
-      <form method="post" action="/logout" style="display: inline; margin: 0;">
-        <button type="submit">Logout</button>
+      <form method="post" action="/scan-all" class="inline inline-form-bare">
+        <button type="submit" class="btn-link">Alle Netze scannen</button>
       </form>
-      <form method="post" action="/scan-all" class="inline" style="margin: 0; padding: 0; background: none; border: none;">
-        <button type="submit" class="primary">Alle Netze scannen</button>
+      <form method="post" action="/logout" class="inline-form">
+        <button type="submit" class="primary">Logout</button>
       </form>
     </div>
   </header>
@@ -89,7 +33,13 @@
   <form id="addAreaForm" method="post" action="/vlans/add" class="inline">
     <input type="text" name="name" placeholder="Name (z. B. 050-Clients)" required />
     <input type="number" name="vlan_id" min="1" max="4094" placeholder="VLAN-ID (optional)" />
-    <input type="text" name="cidr" placeholder="CIDR oder Bereich (z. B. 192.168.5.10-192.168.5.30)" style="min-width: 280px;" required />
+    <input
+      type="text"
+      name="cidr"
+      placeholder="CIDR oder Bereich (z. B. 192.168.5.10-192.168.5.30)"
+      class="input-target"
+      required
+    />
 
     {% if available_dns_servers %}
     <button type="button" id="openDnsModalBtn">DNS wählen (0)</button>
@@ -101,8 +51,8 @@
 
   {% if available_dns_servers %}
   <dialog id="dnsSelectModal" class="dns-modal">
-    <div class="subnet-header" style="margin-bottom: 6px;">
-      <strong style="font-size: 15px;">DNS-Server auswählen</strong>
+    <div class="subnet-header modal-header-compact">
+      <strong class="modal-title">DNS-Server auswählen</strong>
       <button type="button" id="closeDnsModalTop">✕</button>
     </div>
     <div class="sub">Ohne Auswahl greifen die Standard-/Settings-DNS-Server.</div>
@@ -124,8 +74,8 @@
   {% endif %}
 
   <dialog id="editVlanModal" class="dns-modal">
-    <div class="subnet-header" style="margin-bottom: 10px;">
-      <strong style="font-size: 15px;">Bereich bearbeiten</strong>
+    <div class="subnet-header modal-header-spaced">
+      <strong class="modal-title">Bereich bearbeiten</strong>
       <button type="button" id="closeEditVlanModalTop">✕</button>
     </div>
 
@@ -148,7 +98,7 @@
       {% if available_dns_servers %}
       <div class="modal-field">
         <label>DNS-Server (optional mehrfach)</label>
-        <div class="dns-check-list" style="margin: 4px 0 0; max-height: 170px;">
+        <div class="dns-check-list">
           {% for srv in available_dns_servers %}
           <label class="dns-check-item">
             <input type="checkbox" class="js-edit-dns-checkbox" name="dns_servers" value="{{ srv }}" />
@@ -191,13 +141,13 @@
           data-cidr="{{ v.cidr }}"
           data-dns="{{ v.vlan_dns_list | join(',') }}"
         >Bearbeiten</button>
-        <form method="post" action="/scan/{{ v.id }}" style="display: inline; margin: 0;">
+        <form method="post" action="/scan/{{ v.id }}" class="inline-form">
           <button type="submit">Scannen</button>
         </form>
         <form
           method="post"
           action="/vlans/{{ v.id }}/delete"
-          style="display: inline; margin: 0;"
+          class="inline-form"
           onsubmit="return confirm('Bereich {{ v.name }} ({{ v.cidr }}) und alle zugehörigen IP-Einträge wirklich löschen?');"
         >
           <button type="submit" class="release">Löschen</button>

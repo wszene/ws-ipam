@@ -335,3 +335,175 @@ button.release:hover {
 .input-note {
   width: 220px;
 }
+
+/* Modals / Dialoge (DNS-Auswahl, Bereich bearbeiten, Host-Info, IP bearbeiten) */
+dialog.app-modal,
+dialog.dns-modal,
+dialog.ip-dialog {
+  background: #1a1a1a;
+  color: #eee;
+  border: 1px solid #3f435c;
+  border-radius: 10px;
+  padding: 18px 20px;
+  width: 100%;
+  max-width: 460px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
+}
+
+dialog.dns-modal {
+  max-width: 420px;
+}
+
+dialog.app-modal::backdrop,
+dialog.dns-modal::backdrop,
+dialog.ip-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.dns-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0 18px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.modal-field .dns-check-list {
+  margin: 4px 0 0;
+  max-height: 170px;
+}
+
+.dns-check-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #141414;
+  border: 1px solid #2b2f42;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.dns-check-item input[type="checkbox"] {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.modal-field label {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* Host-Info Trigger & Detail-Grid */
+.ip-info-trigger {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ip-info-trigger:hover {
+  color: #f3f4f6;
+}
+
+.ip-info-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 7px 14px;
+  margin: 12px 0 16px;
+  font-size: 13px;
+}
+
+.ip-info-grid dt {
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+.ip-info-grid dd {
+  margin: 0;
+  word-break: break-word;
+}
+
+/* Tabellen- und Formular-Helfer */
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.highlight-row {
+  outline: 2px solid #d3a72a;
+  outline-offset: -2px;
+}
+
+.inline-form {
+  display: inline;
+  margin: 0;
+}
+
+.inline-form-bare {
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+.input-target {
+  min-width: 280px;
+}
+
+.input-search {
+  min-width: 260px;
+}
+
+.status-badge-inline {
+  margin-left: 6px;
+}
+
+.modal-header-compact {
+  margin-bottom: 6px;
+}
+
+.modal-header-spaced {
+  margin-bottom: 10px;
+}
+
+.modal-title {
+  font-size: 15px;
+}
+
+.modal-sub-spaced {
+  margin-bottom: 18px;
+}
+
+.modal-empty-note {
+  margin: 10px 0;
+}
+
+.filter-form-spaced {
+  margin-bottom: 14px;
+}
