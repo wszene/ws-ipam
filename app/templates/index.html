@@ -5,6 +5,62 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - Übersicht</title>
   <link rel="stylesheet" href="/static/style.css" />
+  <style>
+    dialog.dns-modal {
+      background: #1a1a1a;
+      color: #eee;
+      border: 1px solid #3f435c;
+      border-radius: 10px;
+      padding: 18px 20px;
+      width: 100%;
+      max-width: 420px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
+    }
+    dialog.dns-modal::backdrop {
+      background: rgba(0, 0, 0, 0.72);
+    }
+    .dns-check-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 14px 0 18px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .dns-check-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: #141414;
+      border: 1px solid #2b2f42;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .dns-check-item input[type="checkbox"] {
+      margin: 0;
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .modal-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 10px;
+    }
+    .modal-field label {
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+  </style>
 </head>
 <body>
   <header class="topbar">
