@@ -5,51 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - Übersicht</title>
   <link rel="stylesheet" href="/static/style.css" />
-  <style>
-    dialog.dns-modal {
-      background: #1a1a1a;
-      color: #eee;
-      border: 1px solid #3f435c;
-      border-radius: 10px;
-      padding: 18px 20px;
-      width: 100%;
-      max-width: 380px;
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
-    }
-    dialog.dns-modal::backdrop {
-      background: rgba(0, 0, 0, 0.72);
-    }
-    .dns-check-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin: 14px 0 18px;
-      max-height: 260px;
-      overflow-y: auto;
-    }
-    .dns-check-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 8px;
-      border-radius: 6px;
-      background: #141414;
-      border: 1px solid #2b2f42;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .dns-check-item input[type="checkbox"] {
-      margin: 0;
-      width: 15px;
-      height: 15px;
-      cursor: pointer;
-    }
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-  </style>
 </head>
 <body>
   <header class="topbar">
@@ -112,6 +67,49 @@
   </dialog>
   {% endif %}
 
+  <dialog id="editVlanModal" class="dns-modal">
+    <div class="subnet-header" style="margin-bottom: 10px;">
+      <strong style="font-size: 15px;">Bereich bearbeiten</strong>
+      <button type="button" id="closeEditVlanModalTop">✕</button>
+    </div>
+
+    <form id="editVlanForm" method="post" action="">
+      <div class="modal-field">
+        <label for="editVlanName">Name</label>
+        <input id="editVlanName" type="text" name="name" required />
+      </div>
+
+      <div class="modal-field">
+        <label for="editVlanTag">VLAN-ID (optional)</label>
+        <input id="editVlanTag" type="number" name="vlan_tag" min="1" max="4094" placeholder="z. B. 50" />
+      </div>
+
+      <div class="modal-field">
+        <label for="editVlanCidr">CIDR oder IP-Bereich</label>
+        <input id="editVlanCidr" type="text" name="cidr" required />
+      </div>
+
+      {% if available_dns_servers %}
+      <div class="modal-field">
+        <label>DNS-Server (optional mehrfach)</label>
+        <div class="dns-check-list" style="margin: 4px 0 0; max-height: 170px;">
+          {% for srv in available_dns_servers %}
+          <label class="dns-check-item">
+            <input type="checkbox" class="js-edit-dns-checkbox" name="dns_servers" value="{{ srv }}" />
+            <code>{{ srv }}</code>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="modal-actions">
+        <button type="button" id="cancelEditVlanBtn">Abbrechen</button>
+        <button type="submit" class="primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
   {% for v in vlans %}
   <section class="subnet-card">
     <div class="subnet-header">
@@ -128,6 +126,15 @@
         <span class="badge status-nicht_erreichbar"><span class="swatch"></span>{{ v.nicht_erreichbar_count }} Nicht erreichbar</span>
         <span class="badge status-frei"><span class="swatch"></span>{{ v.frei_count }} Frei</span>
         <a href="/vlan/{{ v.id }}" class="btn-link">Details</a>
+        <button
+          type="button"
+          class="js-edit-vlan-btn"
+          data-id="{{ v.id }}"
+          data-name="{{ v.name }}"
+          data-vlan-id="{{ v.vlan_id or '' }}"
+          data-cidr="{{ v.cidr }}"
+          data-dns="{{ v.vlan_dns_list | join(',') }}"
+        >Bearbeiten</button>
         <form method="post" action="/scan/{{ v.id }}" style="display: inline; margin: 0;">
           <button type="submit">Scannen</button>
         </form>
@@ -158,7 +165,6 @@
   </section>
   {% endfor %}
 
-  {% if available_dns_servers %}
   <script>
     (function () {
       const openBtn = document.getElementById("openDnsModalBtn");
@@ -172,6 +178,7 @@
       let selectedValues = [];
 
       function renderHiddenInputsAndLabel() {
+        if (!hiddenContainer || !openBtn) return;
         hiddenContainer.innerHTML = "";
         selectedValues.forEach((val) => {
           const inp = document.createElement("input");
@@ -185,33 +192,86 @@
           : "DNS wählen (0)";
       }
 
-      openBtn.addEventListener("click", () => {
-        checkboxes.forEach((cb) => {
-          cb.checked = selectedValues.includes(cb.value);
+      if (openBtn && modal) {
+        openBtn.addEventListener("click", () => {
+          checkboxes.forEach((cb) => {
+            cb.checked = selectedValues.includes(cb.value);
+          });
+          if (typeof modal.showModal === "function") {
+            modal.showModal();
+          }
         });
-        if (typeof modal.showModal === "function") {
-          modal.showModal();
-        }
-      });
+      }
 
-      clearBtn.addEventListener("click", () => {
-        checkboxes.forEach((cb) => {
-          cb.checked = false;
+      if (clearBtn) {
+        clearBtn.addEventListener("click", () => {
+          checkboxes.forEach((cb) => {
+            cb.checked = false;
+          });
+        });
+      }
+
+      if (applyBtn && modal) {
+        applyBtn.addEventListener("click", () => {
+          selectedValues = checkboxes.filter((cb) => cb.checked).map((cb) => cb.value);
+          renderHiddenInputsAndLabel();
+          modal.close();
+        });
+      }
+
+      if (closeTopBtn && modal) {
+        closeTopBtn.addEventListener("click", () => modal.close());
+      }
+      if (modal) {
+        modal.addEventListener("click", (ev) => {
+          if (ev.target === modal) modal.close();
+        });
+      }
+
+      const editModal = document.getElementById("editVlanModal");
+      const editForm = document.getElementById("editVlanForm");
+      const editNameInput = document.getElementById("editVlanName");
+      const editTagInput = document.getElementById("editVlanTag");
+      const editCidrInput = document.getElementById("editVlanCidr");
+      const closeEditTopBtn = document.getElementById("closeEditVlanModalTop");
+      const cancelEditBtn = document.getElementById("cancelEditVlanBtn");
+      const editDnsBoxes = Array.from(document.querySelectorAll(".js-edit-dns-checkbox"));
+
+      document.querySelectorAll(".js-edit-vlan-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const vlanDbId = btn.dataset.id;
+          editForm.action = `/vlans/${vlanDbId}/update`;
+          editNameInput.value = btn.dataset.name || "";
+          editTagInput.value = btn.dataset.vlanId || "";
+          editCidrInput.value = btn.dataset.cidr || "";
+
+          const activeDns = (btn.dataset.dns || "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+
+          editDnsBoxes.forEach((cb) => {
+            cb.checked = activeDns.includes(cb.value);
+          });
+
+          if (editModal && typeof editModal.showModal === "function") {
+            editModal.showModal();
+          }
         });
       });
 
-      applyBtn.addEventListener("click", () => {
-        selectedValues = checkboxes.filter((cb) => cb.checked).map((cb) => cb.value);
-        renderHiddenInputsAndLabel();
-        modal.close();
-      });
-
-      closeTopBtn.addEventListener("click", () => modal.close());
-      modal.addEventListener("click", (ev) => {
-        if (ev.target === modal) modal.close();
-      });
+      if (closeEditTopBtn && editModal) {
+        closeEditTopBtn.addEventListener("click", () => editModal.close());
+      }
+      if (cancelEditBtn && editModal) {
+        cancelEditBtn.addEventListener("click", () => editModal.close());
+      }
+      if (editModal) {
+        editModal.addEventListener("click", (ev) => {
+          if (ev.target === editModal) editModal.close();
+        });
+      }
     })();
   </script>
-  {% endif %}
 </body>
 </html>

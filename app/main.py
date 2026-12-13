@@ -362,6 +362,75 @@ async def delete_vlan(request: Request, vlan_id: int) -> RedirectResponse:
     return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
 
 
+@app.post("/vlans/{vlan_id}/update")
+async def update_vlan(
+    request: Request,
+    vlan_id: int,
+    name: str = Form(...),
+    vlan_tag: str = Form(default=""),
+    cidr: str = Form(...),
+    dns_servers: list[str] = Form(default=[]),
+) -> RedirectResponse:
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
+    clean_name = name.strip()
+    clean_cidr = cidr.strip()
+    if not clean_name or not clean_cidr:
+        raise HTTPException(
+            status_code=400, detail="Name und CIDR/IP-Bereich sind erforderlich."
+        )
+
+    parsed_vlan_id: int | None = None
+    clean_tag = vlan_tag.strip()
+    if clean_tag:
+        try:
+            parsed_vlan_id = int(clean_tag)
+            if not (1 <= parsed_vlan_id <= 4094):
+                raise ValueError("VLAN-ID muss zwischen 1 und 4094 liegen.")
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Ungültige VLAN-ID: {exc}"
+            ) from exc
+
+    try:
+        normalized_target, _ = parse_target_ips(clean_cidr)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Ungültiges Ziel/Subnetz: {exc}"
+        ) from exc
+
+    selected_dns = ", ".join(parse_dns_list(",".join(dns_servers)))
+
+    conn = get_connection()
+    try:
+        existing = conn.execute(
+            "SELECT id, cidr FROM vlans WHERE id = ?", (vlan_id,)
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Bereich nicht gefunden.")
+
+        old_cidr = existing["cidr"]
+        conn.execute(
+            """
+            UPDATE vlans
+            SET name = ?, vlan_id = ?, cidr = ?, dns_servers = ?
+            WHERE id = ?
+            """,
+            (clean_name, parsed_vlan_id, normalized_target, selected_dns, vlan_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    if normalized_target != old_cidr:
+        ensure_subnet_ips(vlan_id, normalized_target)
+        await scan_vlan(vlan_id, default_dns_servers=get_active_default_dns())
+
+    return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+
+
 @app.post("/scan/{vlan_id}")
 async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
     redirect = _require_auth(request)
