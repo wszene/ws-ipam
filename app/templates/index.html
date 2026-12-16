@@ -131,7 +131,7 @@
   {% if vlans %}
   <div id="vlanAccordion" class="vlan-accordion">
     {% for v in vlans %}
-    <details class="subnet-card vlan-accordion-item" name="vlan-accordion" {% if loop.first %}open{% endif %}>
+    <details class="subnet-card vlan-accordion-item" {% if loop.first %}open{% endif %}>
       <summary class="subnet-header vlan-accordion-summary">
         <div class="vlan-summary-main">
           <span class="vlan-chevron" aria-hidden="true">▸</span>
@@ -300,14 +300,15 @@
         });
       }
 
-      // Akkordeon-Logik: immer nur einen VLAN-Bereich gleichzeitig geöffnet halten
+      // Akkordeon-Logik: immer nur einen VLAN-Bereich gleichzeitig geöffnet halten;
+      // Klicks auf Links, Buttons oder Formulare im Summary laufen normal durch.
       const accordionItems = Array.from(document.querySelectorAll(".vlan-accordion-item"));
       accordionItems.forEach((detailsEl) => {
         const summaryEl = detailsEl.querySelector("summary");
         if (summaryEl) {
           summaryEl.addEventListener("click", (ev) => {
             if (ev.target.closest("a, button, form")) {
-              ev.preventDefault();
+              return;
             }
           });
         }
