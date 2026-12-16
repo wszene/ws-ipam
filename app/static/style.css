@@ -226,6 +226,50 @@ button.primary:hover {
   align-items: center;
 }
 
+/* VLAN-Akkordeon auf der Startseite */
+.vlan-accordion {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vlan-accordion-item {
+  margin-bottom: 0;
+}
+
+.vlan-accordion-summary {
+  list-style: none;
+  cursor: pointer;
+  margin-bottom: 0;
+  user-select: none;
+}
+
+.vlan-accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.vlan-accordion-item[open] .vlan-accordion-summary {
+  margin-bottom: 12px;
+}
+
+.vlan-summary-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.vlan-chevron {
+  display: inline-block;
+  color: #d3a72a;
+  font-size: 13px;
+  transition: transform 0.15s ease;
+}
+
+.vlan-accordion-item[open] .vlan-chevron {
+  transform: rotate(90deg);
+}
+
 /* Detail-Tabelle mit fixiertem Filter- und Kopfzeilenbereich */
 .subnet-card table {
   width: 100%;

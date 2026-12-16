@@ -127,64 +127,69 @@
     </form>
   </dialog>
 
-  <!-- Kartenübersicht aller VLANs und deren IP-Kacheln -->
-  {% for v in vlans %}
-  <section class="subnet-card">
-    <div class="subnet-header">
-      <div>
-        <a href="/vlan/{{ v.id }}" class="subnet-title">{{ v.name }}</a>
-        <span class="sub">
-          {% if v.vlan_id %}VLAN {{ v.vlan_id }} &middot; {% endif %}{{ v.cidr }}
-          {% if v.vlan_dns_list %}&middot; DNS: {{ v.vlan_dns_list | join(", ") }}{% endif %}
-        </span>
-        <span class="sub" style="margin-left: auto;">
-          Last Scan: {{ v.last_scan_display or "noch keiner" }} &middot; Intervall: {{ scan_interval_label or "alle 5 min" }}
-        </span>
-      </div>
+  <!-- Akkordeon-Übersicht aller VLANs (es ist immer höchstens ein Bereich aufgeklappt) -->
+  {% if vlans %}
+  <div id="vlanAccordion" class="vlan-accordion">
+    {% for v in vlans %}
+    <details class="subnet-card vlan-accordion-item" name="vlan-accordion" {% if loop.first %}open{% endif %}>
+      <summary class="subnet-header vlan-accordion-summary">
+        <div class="vlan-summary-main">
+          <span class="vlan-chevron" aria-hidden="true">▸</span>
+          <a href="/vlan/{{ v.id }}" class="subnet-title">{{ v.name }}</a>
+          <span class="sub">
+            {% if v.vlan_id %}VLAN {{ v.vlan_id }} &middot; {% endif %}{{ v.cidr }}
+            {% if v.vlan_dns_list %}&middot; DNS: {{ v.vlan_dns_list | join(", ") }}{% endif %}
+          </span>
+          <span class="sub">
+            Last Scan: {{ v.last_scan_display or "noch keiner" }} &middot; Intervall: {{ scan_interval_label or "alle 5 min" }}
+          </span>
+        </div>
 
-      <div class="subnet-actions">
-        <span class="badge status-belegt"><span class="swatch"></span>{{ v.belegt_count }} Belegt</span>
-        <span class="badge status-nicht_erreichbar"><span class="swatch"></span>{{ v.nicht_erreichbar_count }} Nicht erreichbar</span>
-        <span class="badge status-frei"><span class="swatch"></span>{{ v.frei_count }} Frei</span>
-        <a href="/vlan/{{ v.id }}" class="btn-link">Details</a>
-        <button
-          type="button"
-          class="js-edit-vlan-btn"
-          data-id="{{ v.id }}"
-          data-name="{{ v.name }}"
-          data-vlan-id="{{ v.vlan_id or '' }}"
-          data-cidr="{{ v.cidr }}"
-          data-dns="{{ v.vlan_dns_list | join(',') }}"
-        >Bearbeiten</button>
-        <form method="post" action="/scan/{{ v.id }}" class="inline-form">
-          <button type="submit">Scannen</button>
-        </form>
-        <form
-          method="post"
-          action="/vlans/{{ v.id }}/delete"
-          class="inline-form"
-          onsubmit="return confirm('Bereich {{ v.name }} ({{ v.cidr }}) und alle zugehörigen IP-Einträge wirklich löschen?');"
-        >
-          <button type="submit" class="release">Löschen</button>
-        </form>
-      </div>
-    </div>
+        <div class="subnet-actions">
+          <span class="badge status-belegt"><span class="swatch"></span>{{ v.belegt_count }} Belegt</span>
+          <span class="badge status-nicht_erreichbar"><span class="swatch"></span>{{ v.nicht_erreichbar_count }} Nicht erreichbar</span>
+          <span class="badge status-frei"><span class="swatch"></span>{{ v.frei_count }} Frei</span>
+          <a href="/vlan/{{ v.id }}" class="btn-link">Details</a>
+          <button
+            type="button"
+            class="js-edit-vlan-btn"
+            data-id="{{ v.id }}"
+            data-name="{{ v.name }}"
+            data-vlan-id="{{ v.vlan_id or '' }}"
+            data-cidr="{{ v.cidr }}"
+            data-dns="{{ v.vlan_dns_list | join(',') }}"
+          >Bearbeiten</button>
+          <form method="post" action="/scan/{{ v.id }}" class="inline-form">
+            <button type="submit">Scannen</button>
+          </form>
+          <form
+            method="post"
+            action="/vlans/{{ v.id }}/delete"
+            class="inline-form"
+            onsubmit="return confirm('Bereich {{ v.name }} ({{ v.cidr }}) und alle zugehörigen IP-Einträge wirklich löschen?');"
+          >
+            <button type="submit" class="release">Löschen</button>
+          </form>
+        </div>
+      </summary>
 
-    <div class="ip-grid">
-      {% for item in v.ips %}
-      <a
-        href="/vlan/{{ v.id }}?focus_ip={{ item.ip }}#ip-{{ item.ip | replace('.', '-') }}"
-        class="ip-tile tile-{{ item.status }}"
-        title="{{ item.ip }} ({{ item.status }}{% if item.effective_dns %} - {{ item.effective_dns }}{% endif %}{% if item.mac_address %} - {{ item.mac_address }}{% endif %})"
-      >{{ item.last_octet }}</a>
-      {% endfor %}
-    </div>
-  </section>
+      <div class="ip-grid">
+        {% for item in v.ips %}
+        <a
+          href="/vlan/{{ v.id }}?focus_ip={{ item.ip }}#ip-{{ item.ip | replace('.', '-') }}"
+          class="ip-tile tile-{{ item.status }}"
+          title="{{ item.ip }} ({{ item.status }}{% if item.effective_dns %} - {{ item.effective_dns }}{% endif %}{% if item.mac_address %} - {{ item.mac_address }}{% endif %})"
+        >{{ item.last_octet }}</a>
+        {% endfor %}
+      </div>
+    </details>
+    {% endfor %}
+  </div>
   {% else %}
   <section class="subnet-card">
     <span class="sub">Noch keine VLANs oder IP-Bereiche angelegt.</span>
   </section>
-  {% endfor %}
+  {% endif %}
 
   <script>
     (function () {
@@ -294,6 +299,28 @@
           if (ev.target === editModal) editModal.close();
         });
       }
+
+      // Akkordeon-Logik: immer nur einen VLAN-Bereich gleichzeitig geöffnet halten
+      const accordionItems = Array.from(document.querySelectorAll(".vlan-accordion-item"));
+      accordionItems.forEach((detailsEl) => {
+        const summaryEl = detailsEl.querySelector("summary");
+        if (summaryEl) {
+          summaryEl.addEventListener("click", (ev) => {
+            if (ev.target.closest("a, button, form")) {
+              ev.preventDefault();
+            }
+          });
+        }
+
+        detailsEl.addEventListener("toggle", () => {
+          if (!detailsEl.open) return;
+          accordionItems.forEach((otherEl) => {
+            if (otherEl !== detailsEl && otherEl.open) {
+              otherEl.open = false;
+            }
+          });
+        });
+      });
     })();
   </script>
 </body>
