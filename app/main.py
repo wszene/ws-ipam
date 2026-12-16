@@ -28,8 +28,10 @@ from app.scanner import (
     scan_vlan,
 )
 
+# Standardwerte und Konstanten für Scanner, Zeitzone und Authentifizierung
 BACKGROUND_SCAN_INTERVAL = int(os.getenv("BACKGROUND_SCAN_INTERVAL", "300"))
 DEFAULT_MAX_FAIL_COUNT = MAX_FAIL_COUNT
+DEFAULT_APP_SUBTITLE = "Das WS-Home IPAM"
 SCAN_INTERVAL_PRESETS = {300, 600, 1200, 1800, 3600}
 BERLIN_TZ = ZoneInfo("Europe/Berlin")
 
@@ -50,11 +52,16 @@ SESSION_MAX_AGE_SECONDS = int(os.getenv("SESSION_MAX_AGE_SECONDS", "86400"))
 AUTH_COOKIE_NAME = "ws_ipam_session"
 
 
+# --- Authentifizierungs-Hilfsfunktionen ---
+
+
 def _auth_is_active() -> bool:
+    """Prüft, ob der Login-Schutz aktiv ist und ein Passwort hinterlegt wurde."""
     return AUTH_ENABLED and bool(AUTH_PASSWORD)
 
 
 def _make_auth_token(username: str) -> str:
+    """Erstellt ein signiertes Session-Token per HMAC-SHA256."""
     sig = hmac.new(
         SESSION_SECRET.encode("utf-8"),
         username.encode("utf-8"),
@@ -64,6 +71,7 @@ def _make_auth_token(username: str) -> str:
 
 
 def _is_authenticated(request: Request) -> bool:
+    """Prüft das Session-Cookie des Requests auf Gültigkeit."""
     if not _auth_is_active():
         return True
     token = request.cookies.get(AUTH_COOKIE_NAME, "")
@@ -81,12 +89,17 @@ def _is_authenticated(request: Request) -> bool:
 
 
 def _require_auth(request: Request) -> RedirectResponse | None:
+    """Leitet nicht authentifizierte Nutzer auf /login weiter."""
     if not _is_authenticated(request):
         return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
     return None
 
 
+# --- Einstellungen & Formatierungshelfer ---
+
+
 def get_setting(key: str, default: str = "") -> str:
+    """Liest einen Konfigurationswert aus der SQLite-Tabelle settings."""
     conn = get_connection()
     try:
         row = conn.execute(
@@ -100,6 +113,7 @@ def get_setting(key: str, default: str = "") -> str:
 
 
 def set_setting(key: str, value: str) -> None:
+    """Speichert oder aktualisiert einen Konfigurationswert in der Datenbank."""
     conn = get_connection()
     try:
         conn.execute(
@@ -115,11 +129,19 @@ def set_setting(key: str, value: str) -> None:
 
 
 def get_app_title() -> str:
+    """Gibt den konfigurierten Toolnamen oder den Standardwert zurück."""
     title = get_setting("app_title", "ws-ipam").strip()
     return title or "ws-ipam"
 
 
+def get_app_subtitle() -> str:
+    """Gibt den konfigurierten Header-Subtitle oder den Standardwert zurück."""
+    subtitle = get_setting("app_subtitle", DEFAULT_APP_SUBTITLE).strip()
+    return subtitle or DEFAULT_APP_SUBTITLE
+
+
 def get_scan_interval_seconds() -> int:
+    """Liefert das aktive Hintergrund-Scan-Intervall in Sekunden (10..86400)."""
     fallback = max(10, BACKGROUND_SCAN_INTERVAL)
     raw = get_setting("scan_interval_seconds", str(fallback)).strip()
     try:
@@ -130,6 +152,7 @@ def get_scan_interval_seconds() -> int:
 
 
 def format_scan_interval_label(seconds: int) -> str:
+    """Formatiert Sekunden als kompakte Anzeige (z. B. 'alle 5 min' oder 'alle 45 s')."""
     if seconds % 60 == 0:
         minutes = seconds // 60
         return f"alle {minutes} min"
@@ -137,6 +160,7 @@ def format_scan_interval_label(seconds: int) -> str:
 
 
 def format_last_scan(raw_iso: str | None) -> str:
+    """Formatiert einen ISO-Zeitstempel in deutscher Ortszeit (Europe/Berlin)."""
     if not raw_iso:
         return "noch keiner"
     cleaned = str(raw_iso).strip()
@@ -152,6 +176,7 @@ def format_last_scan(raw_iso: str | None) -> str:
 
 
 def get_max_fail_count_setting() -> int:
+    """Liefert die konfigurierte Schwelle für aufeinanderfolgende Scan-Fehler."""
     fallback = max(1, DEFAULT_MAX_FAIL_COUNT)
     raw = get_setting("max_fail_count", str(fallback)).strip()
     try:
@@ -162,16 +187,22 @@ def get_max_fail_count_setting() -> int:
 
 
 def get_active_default_dns() -> list[str]:
+    """Liefert die aktuell gültigen Standard-DNS-Server."""
     return get_default_dns_servers()
 
 
 def get_available_dns_options() -> list[str]:
+    """Liefert die auswählbaren DNS-Server für neue oder bearbeitete VLANs."""
     raw = get_setting("dns_servers", "")
     opts = parse_dns_list(raw)
     return opts if opts else get_active_default_dns()
 
 
+# --- Hintergrund-Scanner & App-Lebenszyklus ---
+
+
 async def _background_scanner_loop() -> None:
+    """Führt in konfigurierbaren Intervallen einen Scan aller VLANs aus."""
     while True:
         interval = get_scan_interval_seconds()
         await asyncio.sleep(interval)
@@ -183,6 +214,7 @@ async def _background_scanner_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    """Initialisiert die Datenbank beim Start und verwaltet den Scanner-Task."""
     init_db()
     task = asyncio.create_task(_background_scanner_loop())
     try:
@@ -200,14 +232,22 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates = Jinja2Templates(directory="app/templates")
 
 
+# --- Login & Logout ---
+
+
 @app.get("/login")
 async def login_page(request: Request) -> Any:
+    """Zeigt die Login-Seite an oder leitet bei aktiver Session auf / weiter."""
     if _auth_is_active() and _is_authenticated(request):
         return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
     return templates.TemplateResponse(
         request=request,
         name="login.html",
-        context={"app_title": get_app_title(), "error": ""},
+        context={
+            "app_title": get_app_title(),
+            "app_subtitle": get_app_subtitle(),
+            "error": "",
+        },
     )
 
 
@@ -217,6 +257,7 @@ async def login_submit(
     username: str = Form(default=""),
     password: str = Form(default=""),
 ) -> Any:
+    """Prüft die Zugangsdaten und setzt bei Erfolg das Session-Cookie."""
     clean_user = username.strip()
     if _auth_is_active():
         if clean_user != AUTH_USER or not hmac.compare_digest(password, AUTH_PASSWORD):
@@ -225,6 +266,7 @@ async def login_submit(
                 name="login.html",
                 context={
                     "app_title": get_app_title(),
+                    "app_subtitle": get_app_subtitle(),
                     "error": "Benutzername oder Passwort ist falsch.",
                 },
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -244,6 +286,7 @@ async def login_submit(
 
 @app.post("/logout")
 async def logout(request: Request) -> RedirectResponse:
+    """Löscht Session- und Auth-Cookies und leitet auf /login weiter."""
     try:
         if "session" in request.scope:
             request.session.clear()
@@ -255,8 +298,12 @@ async def logout(request: Request) -> RedirectResponse:
     return response
 
 
+# --- Übersicht & VLAN-Verwaltung ---
+
+
 @app.get("/")
 async def index(request: Request) -> Any:
+    """Lädt alle VLANs samt IP-Kacheln und Statuszählern für die Startseite."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -295,6 +342,7 @@ async def index(request: Request) -> Any:
     finally:
         conn.close()
 
+    # IP-Einträge nach VLAN gruppieren und für die Kachelansicht aufbereiten
     ips_by_vlan: dict[int, list[dict[str, Any]]] = {}
     for item in ips_raw:
         vid = item["vlan_id"]
@@ -311,6 +359,7 @@ async def index(request: Request) -> Any:
             }
         )
 
+    # Kennzahlen und Zeitstempel je VLAN berechnen
     vlans: list[dict[str, Any]] = []
     for v in vlans_raw:
         v_ips = ips_by_vlan.get(v["id"], [])
@@ -340,6 +389,7 @@ async def index(request: Request) -> Any:
         name="index.html",
         context={
             "app_title": get_app_title(),
+            "app_subtitle": get_app_subtitle(),
             "vlans": vlans,
             "available_dns_servers": get_available_dns_options(),
             "scan_interval_seconds": interval_sec,
@@ -356,6 +406,7 @@ async def add_vlan(
     cidr: str = Form(...),
     dns_servers: list[str] = Form(default=[]),
 ) -> RedirectResponse:
+    """Legt einen neuen VLAN-/IP-Bereich an, erzeugt die IPs und startet einen Scan."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -396,6 +447,7 @@ async def add_vlan(
 
 @app.post("/vlans/{vlan_id}/delete")
 async def delete_vlan(request: Request, vlan_id: int) -> RedirectResponse:
+    """Löscht einen VLAN-/IP-Bereich inklusive aller zugehörigen IP-Einträge."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -425,6 +477,7 @@ async def update_vlan(
     cidr: str = Form(...),
     dns_servers: list[str] = Form(default=[]),
 ) -> RedirectResponse:
+    """Aktualisiert Name, VLAN-Tag, CIDR/Bereich und DNS-Server eines VLANs."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -478,6 +531,7 @@ async def update_vlan(
     finally:
         conn.close()
 
+    # Bei geändertem Zielbereich IP-Einträge ergänzen und direkt neu scannen
     if normalized_target != old_cidr:
         ensure_subnet_ips(vlan_id, normalized_target)
         await scan_vlan(vlan_id, default_dns_servers=get_active_default_dns())
@@ -485,8 +539,12 @@ async def update_vlan(
     return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
 
 
+# --- Scan-Aktionen ---
+
+
 @app.post("/scan/{vlan_id}")
 async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
+    """Startet einen sofortigen Scan für ein einzelnes VLAN."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -512,12 +570,16 @@ async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
 
 @app.post("/scan-all")
 async def trigger_scan_all(request: Request) -> RedirectResponse:
+    """Startet einen Scan über alle konfigurierten VLANs/Subnetze."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
 
     await scan_all_vlans(default_dns_servers=get_active_default_dns())
     return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+
+
+# --- VLAN-Detailansicht & IP-Aktionen ---
 
 
 @app.get("/vlan/{vlan_id}")
@@ -528,6 +590,7 @@ async def vlan_detail(
     status_filter: str = Query(default="", alias="status"),
     focus_ip: str = Query(default=""),
 ) -> Any:
+    """Zeigt die gefilterte IP-Tabelle und Host-Details eines VLANs an."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -593,6 +656,7 @@ async def vlan_detail(
         name="vlan_detail.html",
         context={
             "app_title": get_app_title(),
+            "app_subtitle": get_app_subtitle(),
             "vlan": vlan_dict,
             "effective_dns_servers": effective_dns_list,
             "ips": ips,
@@ -614,6 +678,7 @@ async def update_ip_details(
     switch_name: str = Form(default=""),
     cable_label: str = Form(default=""),
 ) -> RedirectResponse:
+    """Speichert manuelle Host- und Verkabelungsdaten für einen IP-Eintrag."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -663,6 +728,7 @@ async def update_ip_details(
 
 @app.post("/ips/{ip_id}/release")
 async def release_ip(ip_id: int, request: Request) -> RedirectResponse:
+    """Setzt eine als 'nicht_erreichbar' markierte IP manuell wieder auf 'frei'."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -695,8 +761,12 @@ async def release_ip(ip_id: int, request: Request) -> RedirectResponse:
     )
 
 
+# --- Einstellungen ---
+
+
 @app.get("/settings")
 async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
+    """Zeigt die Einstellungsseite für Titel, Subtitle, Intervall, Fehlerlimit und DNS."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -708,6 +778,7 @@ async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
         name="settings.html",
         context={
             "app_title": get_app_title(),
+            "app_subtitle": get_app_subtitle(),
             "scan_interval_seconds": get_scan_interval_seconds(),
             "max_fail_count": get_max_fail_count_setting(),
             "default_dns_servers": raw_defaults,
@@ -721,17 +792,20 @@ async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
 async def save_settings(
     request: Request,
     app_title: str = Form(default="ws-ipam"),
+    app_subtitle: str = Form(default=DEFAULT_APP_SUBTITLE),
     scan_interval_preset: str = Form(default=""),
     scan_interval_seconds: str = Form(default=""),
     max_fail_count: str = Form(default=""),
     default_dns_servers: str = Form(default=""),
     dns_servers: str = Form(default=""),
 ) -> RedirectResponse:
+    """Validiert und speichert alle globalen Einstellungen in der Datenbank."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
 
     clean_title = app_title.strip() or "ws-ipam"
+    clean_subtitle = app_subtitle.strip() or DEFAULT_APP_SUBTITLE
 
     preset_clean = (scan_interval_preset or "").strip()
     if preset_clean == "custom":
@@ -762,6 +836,7 @@ async def save_settings(
     clean_dns = ", ".join(dns_parts) if dns_parts else clean_defaults
 
     set_setting("app_title", clean_title)
+    set_setting("app_subtitle", clean_subtitle)
     set_setting("scan_interval_seconds", str(clean_interval))
     set_setting("max_fail_count", str(clean_fail_count))
     set_setting("default_dns_servers", clean_defaults)
@@ -769,16 +844,3 @@ async def save_settings(
     return RedirectResponse(
         url="/settings?saved=1", status_code=status.HTTP_303_SEE_OTHER
     )
-
-
-@app.post("/logout")
-async def logout(request: Request) -> RedirectResponse:
-    try:
-        if "session" in request.scope:
-            request.session.clear()
-    except Exception:
-        pass
-    response = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
-    response.delete_cookie(AUTH_COOKIE_NAME, path="/", samesite="lax")
-    response.delete_cookie("session", path="/", samesite="lax")
-    return response

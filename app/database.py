@@ -3,10 +3,12 @@ from __future__ import annotations
 import os
 import sqlite3
 
+# Pfad zur SQLite-Datenbankdatei (standardmäßig im persistenten ./data-Verzeichnis)
 DB_PATH = os.getenv("DB_PATH", "./data/ipam.db")
 
 
 def get_connection() -> sqlite3.Connection:
+    """Öffnet eine SQLite-Verbindung mit Row-Zugriff und aktivierten Foreign Keys."""
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -17,6 +19,7 @@ def get_connection() -> sqlite3.Connection:
 def _ensure_column(
     conn: sqlite3.Connection, table: str, column: str, definition: str
 ) -> None:
+    """Fügt eine fehlende Spalte bei bestehenden Tabellen nachträglich hinzu."""
     cols = {
         row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
     }
@@ -25,8 +28,11 @@ def _ensure_column(
 
 
 def init_db() -> None:
+    """Initialisiert Tabellen, Schema-Migrationen und Standard-Einstellungen."""
     conn = get_connection()
     cur = conn.cursor()
+
+    # Tabelle für VLANs bzw. überwachte IP-Bereiche
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS vlans (
@@ -40,6 +46,7 @@ def init_db() -> None:
     )
     _ensure_column(conn, "vlans", "dns_servers", "TEXT NOT NULL DEFAULT ''")
 
+    # Tabelle für einzelne IP-Adressen, Scan-Status, DNS, MAC und Verkabelungsdaten
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS ips (
@@ -71,6 +78,7 @@ def init_db() -> None:
     _ensure_column(conn, "ips", "cable_label", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "ips", "last_seen", "TEXT")
 
+    # Schlüssel-Wert-Tabelle für globale Anwendungseinstellungen
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS settings (
@@ -84,6 +92,9 @@ def init_db() -> None:
     )
     cur.execute(
         "INSERT OR IGNORE INTO settings (key, value) VALUES ('app_title', 'ws-ipam')"
+    )
+    cur.execute(
+        "INSERT OR IGNORE INTO settings (key, value) VALUES ('app_subtitle', 'Das WS-Home IPAM')"
     )
     cur.execute(
         "INSERT OR IGNORE INTO settings (key, value) VALUES ('default_dns_servers', '1.1.1.1, 9.9.9.9')"

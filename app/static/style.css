@@ -1,3 +1,4 @@
+/* Grundlayout & Reset */
 * {
   box-sizing: border-box;
 }
@@ -13,13 +14,60 @@ body {
   padding: 20px;
 }
 
+/* Kopfbereich: mittig Titel (H1) + Subtitle (P), rechts Aktionen */
 .topbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px 18px;
   align-items: center;
-  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.topbar-brand {
+  grid-column: 2;
+  text-align: center;
+}
+
+.app-title {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 700;
+  color: #fff;
+}
+
+.app-subtitle {
+  margin: 4px 0 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #9ca3af;
+}
+
+.topbar .subnet-actions {
+  grid-column: 3;
+  justify-self: end;
+}
+
+/* Zentrierte Legendenzeile direkt unter dem Brand-Block */
+.topbar-legend-row {
+  display: flex;
+  justify-content: center;
   margin-bottom: 18px;
+}
+
+/* Auf schmaleren Bildschirmen untereinander ausrichten */
+@media (max-width: 900px) {
+  .topbar {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .topbar-brand,
+  .topbar .subnet-actions {
+    grid-column: 1;
+    justify-self: center;
+  }
 }
 
 .sub {
@@ -27,7 +75,7 @@ body {
   font-size: 12px;
 }
 
-/* Farbskala & Badges */
+/* Farbskala & Status-Badges */
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -178,6 +226,7 @@ button.primary:hover {
   align-items: center;
 }
 
+/* Detail-Tabelle mit fixiertem Filter- und Kopfzeilenbereich */
 .subnet-card table {
   width: 100%;
   border-collapse: collapse;
@@ -245,6 +294,7 @@ button.primary:hover {
   box-sizing: border-box;
 }
 
+/* Kompakte IP-Kachelübersicht auf der Startseite */
 .ip-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
@@ -336,6 +386,8 @@ button.primary:hover {
   font-size: 13px;
   margin-bottom: 14px;
 }
+
+/* Select & Freigabe-Button */
 select {
   padding: 7px 10px;
   border-radius: 5px;
@@ -567,10 +619,6 @@ dialog .modal-actions {
 
 .input-target {
   min-width: 280px;
-}
-
-.input-search {
-  min-width: 260px;
 }
 
 .status-badge-inline {

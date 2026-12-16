@@ -4,19 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - Übersicht</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261213" />
+  <link rel="stylesheet" href="/static/style.css?v=20261216" />
 </head>
 <body>
+  <!-- Kopfbereich: mittig Titel (H1) + Subtitle (P), rechts Aktionen -->
   <header class="topbar">
-    <div>
-      <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
-      <span class="sub">VLAN- &amp; IP-Übersicht</span>
-    </div>
-
-    <div class="legend">
-      <span class="badge status-belegt"><span class="swatch"></span>Belegt</span>
-      <span class="badge status-nicht_erreichbar"><span class="swatch"></span>Nicht erreichbar</span>
-      <span class="badge status-frei"><span class="swatch"></span>Frei</span>
+    <div class="topbar-brand">
+      <h1 class="app-title">{{ app_title or "ws-ipam" }}</h1>
+      <p class="app-subtitle">{{ app_subtitle or "Das WS-Home IPAM" }}</p>
     </div>
 
     <div class="subnet-actions">
@@ -30,7 +25,21 @@
     </div>
   </header>
 
+  <!-- Zentrierte Status-Legende direkt unter dem Brand-Block -->
+  <div class="topbar-legend-row">
+    <div class="legend">
+      <span class="badge status-belegt"><span class="swatch"></span>Belegt</span>
+      <span class="badge status-nicht_erreichbar"><span class="swatch"></span>Nicht erreichbar</span>
+      <span class="badge status-frei"><span class="swatch"></span>Frei</span>
+    </div>
+  </div>
+
+  <!-- Formular zum Anlegen eines neuen VLANs / IP-Bereichs -->
   <form id="addAreaForm" method="post" action="/vlans/add" class="inline">
+    <div>
+      <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
+      <span class="sub">VLAN- &amp; IP-Übersicht</span>
+    </div>
     <input type="text" name="name" placeholder="Name (z. B. 050-Clients)" required />
     <input type="number" name="vlan_id" min="1" max="4094" placeholder="VLAN-ID (optional)" />
     <input
@@ -49,6 +58,7 @@
     <button type="submit" class="primary">Bereich hinzufügen</button>
   </form>
 
+  <!-- Modal zur Mehrfachauswahl von DNS-Servern beim Anlegen -->
   {% if available_dns_servers %}
   <dialog id="dnsSelectModal" class="dns-modal">
     <div class="subnet-header modal-header-compact">
@@ -73,6 +83,7 @@
   </dialog>
   {% endif %}
 
+  <!-- Modal zum Bearbeiten eines bestehenden VLANs / Bereichs -->
   <dialog id="editVlanModal" class="dns-modal">
     <div class="subnet-header modal-header-spaced">
       <strong class="modal-title">Bereich bearbeiten</strong>
@@ -116,6 +127,7 @@
     </form>
   </dialog>
 
+  <!-- Kartenübersicht aller VLANs und deren IP-Kacheln -->
   {% for v in vlans %}
   <section class="subnet-card">
     <div class="subnet-header">
@@ -176,6 +188,7 @@
 
   <script>
     (function () {
+      // DNS-Auswahl-Modal beim Anlegen eines Bereichs
       const openBtn = document.getElementById("openDnsModalBtn");
       const modal = document.getElementById("dnsSelectModal");
       const closeTopBtn = document.getElementById("closeDnsModalTop");
@@ -237,6 +250,7 @@
         });
       }
 
+      // Bearbeiten-Modal für bestehende VLANs
       const editModal = document.getElementById("editVlanModal");
       const editForm = document.getElementById("editVlanForm");
       const editNameInput = document.getElementById("editVlanName");

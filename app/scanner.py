@@ -14,14 +14,17 @@ from icmplib import async_ping
 
 from app.database import get_connection
 
+# Standardwerte und Limits für ICMP-Pings, Parallelität und Fehlerzähler
 DEFAULT_DNS_SERVERS = ["1.1.1.1", "9.9.9.9"]
 PING_TIMEOUT = float(os.getenv("PING_TIMEOUT", "1.0"))
 PING_CONCURRENCY = int(os.getenv("PING_CONCURRENCY", "64"))
 MAX_FAIL_COUNT = int(os.getenv("MAX_FAIL_COUNT", "5"))
+MAX_TARGET_HOSTS = 4096
 MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", re.IGNORECASE)
 
 
 def parse_dns_list(raw: str | None) -> list[str]:
+    """Zerlegt DNS-Angaben (Komma, Semikolon oder Zeilenumbruch) in eine bereinigte Liste."""
     if not raw:
         return []
     parts = [
@@ -31,6 +34,7 @@ def parse_dns_list(raw: str | None) -> list[str]:
 
 
 def get_default_dns_servers(override_defaults: list[str] | None = None) -> list[str]:
+    """Ermittelt die Fallback-DNS-Server aus Argument, DB-Einstellungen oder Standardwerten."""
     if override_defaults is not None:
         cleaned = parse_dns_list(",".join(override_defaults))
         if cleaned:
@@ -52,6 +56,7 @@ def get_configured_dns_servers(
     vlan_dns_raw: str | None = None,
     default_dns_servers: list[str] | None = None,
 ) -> list[str]:
+    """Wählt die DNS-Server für ein VLAN aus: VLAN-spezifisch -> global -> Standard."""
     vlan_servers = parse_dns_list(vlan_dns_raw)
     if vlan_servers:
         return vlan_servers
@@ -72,6 +77,7 @@ def get_configured_dns_servers(
 
 
 def get_max_fail_count() -> int:
+    """Liest den Schwellenwert für aufeinanderfolgende Fehlversuche bis 'nicht_erreichbar'."""
     fallback = max(1, MAX_FAIL_COUNT)
     conn = get_connection()
     try:
@@ -91,6 +97,7 @@ def get_max_fail_count() -> int:
 
 
 def _update_vlan_last_scan(vlan_id: int, iso_timestamp: str) -> None:
+    """Aktualisiert den last_scan-Zeitstempel eines VLANs (inkl. Spalten-Fallback)."""
     conn = get_connection()
     try:
         cols = {
@@ -109,15 +116,16 @@ def _update_vlan_last_scan(vlan_id: int, iso_timestamp: str) -> None:
 
 def parse_target_ips(target_spec: str) -> tuple[str, list[str]]:
     """
-        Akzeptiert entweder:
+    Akzeptiert entweder:
     - CIDR-Netz: z. B. '192.168.50.0/24'
     - IP-Bereich: z. B. '192.168.5.10-192.168.5.30' oder '192.168.5.10 - 192.168.5.30'
-        Gibt (normalisierte_bezeichnung, liste_von_ip_strings) zurück.
+    Gibt (normalisierte_bezeichnung, liste_von_ip_strings) zurück.
     """
     cleaned = target_spec.strip()
     if not cleaned:
         raise ValueError("Zielbereich oder CIDR darf nicht leer sein.")
 
+    # Fall 1: Expliziter IP-Bereich (Start-IP bis End-IP)
     if "-" in cleaned and "/" not in cleaned:
         parts = [p.strip() for p in cleaned.split("-", 1)]
         if len(parts) != 2:
@@ -129,24 +137,34 @@ def parse_target_ips(target_spec: str) -> tuple[str, list[str]]:
         if int(end_ip) < int(start_ip):
             raise ValueError("End-IP darf nicht kleiner als Start-IP sein.")
         count = int(end_ip) - int(start_ip) + 1
-        if count > 4096:
-            raise ValueError("Bereich ist zu groß (maximal 4096 IPs pro Eintrag).")
+        if count > MAX_TARGET_HOSTS:
+            raise ValueError(
+                f"Bereich ist zu groß (maximal {MAX_TARGET_HOSTS} IPs pro Eintrag)."
+            )
         ips = [
             str(ipaddress.ip_address(val))
             for val in range(int(start_ip), int(end_ip) + 1)
         ]
         return f"{start_ip}-{end_ip}", ips
 
+    # Fall 2: CIDR-Netzwerk
     network = ipaddress.ip_network(cleaned, strict=False)
     hosts = [str(ip) for ip in network.hosts()]
+    # Bei /31 oder /32 liefert network.hosts() ggf. keine Hosts -> Netzwerkadresse nutzen
     if not hosts:
         hosts = [str(network.network_address)]
-    if len(hosts) > 4096:
-        raise ValueError("Subnetz ist zu groß (maximal 4096 Hosts pro Eintrag).")
+    if len(hosts) > MAX_TARGET_HOSTS:
+        raise ValueError(
+            f"Subnetz ist zu groß (maximal {MAX_TARGET_HOSTS} Hosts pro Eintrag)."
+        )
     return str(network), hosts
 
 
+# --- Eigener schlanker DNS-PTR-Resolver über UDP ---
+
+
 def _encode_dns_name(name: str) -> bytes:
+    """Kodiert einen Domain- bzw. Reverse-DNS-Namen im DNS-Wire-Format."""
     parts = [p for p in name.strip(".").split(".") if p]
     out = bytearray()
     for part in parts:
@@ -158,6 +176,7 @@ def _encode_dns_name(name: str) -> bytes:
 
 
 def _decode_dns_name(packet: bytes, offset: int) -> tuple[str, int]:
+    """Dekodiert einen DNS-Namen inklusive Kompression-Pointern (0xC0) aus dem Paket."""
     labels: list[str] = []
     jumped = False
     next_offset = offset
@@ -193,8 +212,10 @@ def _decode_dns_name(packet: bytes, offset: int) -> tuple[str, int]:
 
 
 def _query_ptr_udp(ip_str: str, dns_server: str, timeout: float = 1.0) -> str:
+    """Sendet eine einzelne UDP-PTR-Anfrage an den angegebenen DNS-Server."""
     qname = ipaddress.ip_address(ip_str).reverse_pointer
     txid = random.randint(0, 0xFFFF)
+    # Standard-Query mit Recursion Desired (0x0100), 1 Frage, Record-Typ 12 (PTR), Klasse 1 (IN)
     header = struct.pack("!HHHHHH", txid, 0x0100, 1, 0, 0, 0)
     question = _encode_dns_name(qname) + struct.pack("!HH", 12, 1)
     packet = header + question
@@ -248,6 +269,7 @@ async def resolve_ptr(
     dns_servers: list[str] | None = None,
     default_dns_servers: list[str] | None = None,
 ) -> str:
+    """Löst den PTR-Hostnamen für eine IP nacheinander über die konfigurierten DNS-Server auf."""
     servers = (
         dns_servers
         if dns_servers is not None
@@ -283,6 +305,7 @@ def _read_arp_table() -> dict[str, str]:
 
 
 def ensure_subnet_ips(vlan_id: int, cidr_or_range: str) -> None:
+    """Legt fehlende IP-Einträge für einen Zielbereich als 'frei' in der Datenbank an."""
     _, hosts = parse_target_ips(cidr_or_range)
     if not hosts:
         return
@@ -307,6 +330,7 @@ def ensure_subnet_ips(vlan_id: int, cidr_or_range: str) -> None:
 
 
 async def _ping_one(ip_str: str, sem: asyncio.Semaphore) -> tuple[str, bool]:
+    """Pingt eine einzelne IP-Adresse asynchron und begrenzt parallele Probes via Semaphore."""
     async with sem:
         try:
             res = await async_ping(
@@ -318,6 +342,7 @@ async def _ping_one(ip_str: str, sem: asyncio.Semaphore) -> tuple[str, bool]:
 
 
 async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) -> None:
+    """Scant alle IPs eines VLANs per ICMP, ergänzt PTR/MAC und aktualisiert Status & Zähler."""
     conn = get_connection()
     try:
         vlan = conn.execute(
@@ -371,6 +396,7 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
         mac_val = detected_mac or (row["mac_address"] or "")
         last_seen_val = now_iso if alive else row.get("last_seen")
 
+        # Status-Übergänge: Treffer setzt auf 'belegt', Ausfälle erhöhen fail_count bis zum Limit
         if alive:
             new_status = "belegt"
             new_fail_count = 0
@@ -412,6 +438,7 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
 
 
 async def scan_all_vlans(default_dns_servers: list[str] | None = None) -> None:
+    """Führt scan_vlan nacheinander für alle in der Datenbank angelegten VLANs aus."""
     resolved_defaults = get_default_dns_servers(default_dns_servers)
     conn = get_connection()
     try:

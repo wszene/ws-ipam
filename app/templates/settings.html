@@ -4,13 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - Einstellungen</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css?v=20261216" />
 </head>
 <body>
+  <!-- Kopfbereich: mittig Titel + Subtitle, rechts Zurück-Link -->
   <header class="topbar">
-    <div>
-      <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
-      <span class="sub">Einstellungen</span>
+    <div class="topbar-brand">
+      <h1 class="app-title">{{ app_title or "ws-ipam" }}</h1>
+      <p class="app-subtitle">{{ app_subtitle or "Das WS-Home IPAM" }}</p>
     </div>
 
     <div class="subnet-actions">
@@ -25,7 +26,15 @@
   {% endif %}
 
   <section class="subnet-card">
+    <div class="subnet-header">
+      <div>
+        <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
+        <span class="sub">Einstellungen</span>
+      </div>
+    </div>
+
     <form method="post" action="/settings" class="inline" style="background: none; border: none; padding: 0; margin: 0; flex-direction: column; align-items: stretch; gap: 12px;">
+      <!-- Toolname und direkt darunter der konfigurierbare Subtitle -->
       <div>
         <label for="app_title" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Toolname</label>
         <input
@@ -38,6 +47,19 @@
         />
       </div>
 
+      <div>
+        <label for="app_subtitle" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Subtitle (Header)</label>
+        <input
+          id="app_subtitle"
+          name="app_subtitle"
+          type="text"
+          value="{{ app_subtitle or 'Das WS-Home IPAM' }}"
+          placeholder="Das WS-Home IPAM"
+          style="width: 100%; max-width: 420px;"
+        />
+      </div>
+
+      <!-- Scan-Intervall als Preset oder manuelle Sekundenangabe -->
       {% set cur_sec = scan_interval_seconds if scan_interval_seconds is defined else 300 %}
       {% set preset_values = [300, 600, 1200, 1800, 3600] %}
       {% set is_preset = cur_sec in preset_values %}
@@ -72,6 +94,7 @@
         />
       </div>
 
+      <!-- Schwelle für aufeinanderfolgende Scan-Fehler -->
       <div>
         <label for="max_fail_count" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Fehlversuche bis „nicht erreichbar“</label>
         <input
@@ -86,6 +109,7 @@
         />
       </div>
 
+      <!-- Standard-DNS-Server (Fallback) und Auswahlpool für VLANs -->
       <div>
         <label for="default_dns_servers" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Default DNS-Server (Fallback für Scanner &amp; PTR, komma- oder zeilengetrennt)</label>
         <textarea
@@ -116,6 +140,7 @@
 
   <script>
     (function () {
+      // Blendet das Sekundenfeld nur bei manueller Auswahl ein und synchronisiert Presets
       const presetSelect = document.getElementById("scan_interval_preset");
       const customBox = document.getElementById("customIntervalBox");
       const secInput = document.getElementById("scan_interval_seconds");

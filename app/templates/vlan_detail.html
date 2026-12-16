@@ -4,18 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - {{ vlan.name }}</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css?v=20261216" />
 </head>
 <body>
+  <!-- Kopfbereich: mittig Titel + Subtitle, rechts Navigation und Scan-Aktionen -->
   <header class="topbar">
-    <div>
-      <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
-      <span class="sub">
-        &middot; {{ vlan.name }}
-        {% if vlan.vlan_id %}&middot; VLAN {{ vlan.vlan_id }}{% endif %}
-        &middot; {{ vlan.cidr }}
-        {% if effective_dns_servers %}&middot; DNS: {{ effective_dns_servers | join(", ") }}{% endif %}
-      </span>
+    <div class="topbar-brand">
+      <h1 class="app-title">{{ app_title or "ws-ipam" }}</h1>
+      <p class="app-subtitle">{{ app_subtitle or "Das WS-Home IPAM" }}</p>
     </div>
 
     <div class="subnet-actions">
@@ -31,6 +27,19 @@
   </header>
 
   <section class="subnet-card">
+    <div class="subnet-header">
+      <div>
+        <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
+        <span class="sub">
+          &middot; {{ vlan.name }}
+          {% if vlan.vlan_id %}&middot; VLAN {{ vlan.vlan_id }}{% endif %}
+          &middot; {{ vlan.cidr }}
+          {% if effective_dns_servers %}&middot; DNS: {{ effective_dns_servers | join(", ") }}{% endif %}
+        </span>
+      </div>
+    </div>
+
+    <!-- Such- und Statusfilter für die IP-Tabelle -->
     <form method="get" action="/vlan/{{ vlan.id }}" class="inline filter-form-spaced">
       <input
         type="text"
@@ -136,6 +145,7 @@
     </table>
   </section>
 
+  <!-- Detail-Modal für alle hinterlegten Host- und Verkabelungsdaten -->
   <dialog id="ipInfoModal" class="ip-dialog">
     <div class="subnet-header modal-header-compact">
       <strong id="ipInfoTitle" class="modal-title">Host-Informationen</strong>
@@ -153,6 +163,7 @@
     </div>
   </dialog>
 
+  <!-- Bearbeiten-Modal für Hostname, MAC, Notiz und Verkabelung -->
   <dialog id="editIpModal" class="ip-dialog">
     <div class="subnet-header modal-header-spaced">
       <strong id="editIpTitle" class="modal-title">IP bearbeiten</strong>
@@ -204,6 +215,7 @@
 
   <script>
     (function () {
+      // Host-Info-Dialog befüllen und öffnen
       const infoModal = document.getElementById("ipInfoModal");
       const infoTitle = document.getElementById("ipInfoTitle");
       const infoFields = document.getElementById("ipInfoFields");
@@ -263,6 +275,7 @@
         });
       }
 
+      // Bearbeiten-Dialog für einzelne IP-Einträge befüllen
       const editModal = document.getElementById("editIpModal");
       const editForm = document.getElementById("editIpForm");
       const editTitle = document.getElementById("editIpTitle");
