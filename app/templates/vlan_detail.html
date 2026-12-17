@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - {{ vlan.name }}</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261216" />
+  <link rel="stylesheet" href="/static/style.css?v=20261217" />
 </head>
 <body>
   <!-- Kopfbereich: mittig Titel + Subtitle, rechts Navigation und Scan-Aktionen -->
@@ -39,7 +39,24 @@
       </div>
     </div>
 
-    <!-- Such- und Statusfilter für die IP-Tabelle -->
+    <!-- Erfolgsmeldung nach dem Speichern (sofort beim Submit sowie nach Redirect) -->
+    <div
+      id="saveSuccessBanner"
+      role="status"
+      aria-live="polite"
+      class="notice-success"
+      {% if not saved %}hidden{% endif %}
+    >
+      <span id="saveSuccessText">
+        {% if saved_ip %}
+          Änderungen für {{ saved_ip }} erfolgreich gespeichert.
+        {% else %}
+          Änderungen erfolgreich gespeichert.
+        {% endif %}
+      </span>
+    </div>
+
+    <!-- Such-, Status- und Statik-Filter für die IP-Tabelle -->
     <form method="get" action="/vlan/{{ vlan.id }}" class="inline filter-form-spaced">
       <input
         type="text"
@@ -54,8 +71,13 @@
         <option value="nicht_erreichbar" {% if status_filter == "nicht_erreichbar" %}selected{% endif %}>Nicht erreichbar</option>
         <option value="frei" {% if status_filter == "frei" %}selected{% endif %}>Frei</option>
       </select>
+      <select name="static">
+        <option value="" {% if not static_filter %}selected{% endif %}>Alle Typen</option>
+        <option value="static" {% if static_filter == "static" %}selected{% endif %}>Statische IP</option>
+        <option value="dynamic" {% if static_filter == "dynamic" %}selected{% endif %}>Nicht statisch</option>
+      </select>
       <button type="submit" class="primary">Filtern</button>
-      {% if q or status_filter %}
+      {% if q or status_filter or static_filter %}
       <a href="/vlan/{{ vlan.id }}" class="btn-link">Zurücksetzen</a>
       {% endif %}
     </form>
@@ -64,6 +86,7 @@
       <thead>
         <tr>
           <th>IP-Adresse</th>
+          <th>Statische IP</th>
           <th>MAC-Adresse</th>
           <th>DNS-Name</th>
           <th>Notiz</th>
@@ -83,6 +106,7 @@
               class="ip-info-trigger js-ip-info-btn"
               data-ip="{{ item.ip }}"
               data-status="{{ item.status or '' }}"
+              data-static="{{ 'Ja' if item.is_static else 'Nein' }}"
               data-mac="{{ item.mac_address or '' }}"
               data-auto-dns="{{ item.auto_dns or item.dns_hostname or '' }}"
               data-manual-dns="{{ item.manual_dns or item.custom_hostname or '' }}"
@@ -93,6 +117,13 @@
               data-cable-label="{{ item.cable_label or '' }}"
             >{{ item.ip }}</button>
             <span class="badge status-{{ item.status }} status-badge-inline">{{ item.status }}</span>
+          </td>
+          <td>
+            {% if item.is_static %}
+              <span class="badge">Ja</span>
+            {% else %}
+              <span class="hint-muted">-</span>
+            {% endif %}
           </td>
           <td>
             {% if item.mac_address %}
@@ -120,6 +151,7 @@
                 class="js-edit-ip-btn"
                 data-id="{{ item.id }}"
                 data-ip="{{ item.ip }}"
+                data-is-static="{{ item.is_static or 0 }}"
                 data-mac="{{ item.mac_address or '' }}"
                 data-custom-hostname="{{ item.custom_hostname or '' }}"
                 data-note="{{ item.note or '' }}"
@@ -129,7 +161,12 @@
                 data-cable-label="{{ item.cable_label or '' }}"
               >Bearbeiten</button>
               {% if item.status == "nicht_erreichbar" %}
-              <form method="post" action="/ips/{{ item.id }}/release" class="inline-form">
+              <form
+                method="post"
+                action="/ips/{{ item.id }}/release"
+                class="inline-form js-release-form"
+                data-ip="{{ item.ip }}"
+              >
                 <button type="submit" class="release">Freigeben</button>
               </form>
               {% endif %}
@@ -138,7 +175,7 @@
         </tr>
         {% else %}
         <tr>
-          <td colspan="5" class="sub">Keine IP-Einträge für diesen Filter gefunden.</td>
+          <td colspan="6" class="sub">Keine IP-Einträge für diesen Filter gefunden.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -163,7 +200,7 @@
     </div>
   </dialog>
 
-  <!-- Bearbeiten-Modal für Hostname, MAC, Notiz und Verkabelung -->
+  <!-- Bearbeiten-Modal für Statik-Kennzeichen, Hostname, MAC, Notiz und Verkabelung -->
   <dialog id="editIpModal" class="ip-dialog">
     <div class="subnet-header modal-header-spaced">
       <strong id="editIpTitle" class="modal-title">IP bearbeiten</strong>
@@ -171,6 +208,13 @@
     </div>
 
     <form id="editIpForm" method="post" action="">
+      <div class="modal-field">
+        <label for="editIsStatic">
+          <input id="editIsStatic" type="checkbox" name="is_static" value="1" />
+          Statische IP
+        </label>
+      </div>
+
       <div class="modal-field">
         <label for="editMacAddress">MAC-Adresse</label>
         <input id="editMacAddress" type="text" name="mac_address" placeholder="z. B. BC:24:01:A2:D4:AD" />
@@ -226,6 +270,7 @@
       const fieldDefs = [
         ["IP-Adresse", "ip"],
         ["Status", "status"],
+        ["Statische IP", "static"],
         ["MAC-Adresse", "mac"],
         ["DNS (Auto/PTR)", "autoDns"],
         ["DNS (Manuell)", "manualDns"],
@@ -275,13 +320,16 @@
         });
       }
 
-      // Bearbeiten-Dialog für einzelne IP-Einträge befüllen
+      // Bearbeiten-Dialog für einzelne IP-Einträge befüllen und gezielt schließen
       const editModal = document.getElementById("editIpModal");
       const editForm = document.getElementById("editIpForm");
       const editTitle = document.getElementById("editIpTitle");
       const closeEditTop = document.getElementById("closeEditIpTop");
       const cancelEditBtn = document.getElementById("cancelEditIpBtn");
+      const saveBanner = document.getElementById("saveSuccessBanner");
+      const saveText = document.getElementById("saveSuccessText");
 
+      const inpIsStatic = document.getElementById("editIsStatic");
       const inpMac = document.getElementById("editMacAddress");
       const inpHostname = document.getElementById("editCustomHostname");
       const inpNote = document.getElementById("editNote");
@@ -290,11 +338,15 @@
       const inpSwitchPort = document.getElementById("editSwitchPort");
       const inpCableLabel = document.getElementById("editCableLabel");
 
+      let activeEditIp = "";
+
       document.querySelectorAll(".js-edit-ip-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           const d = btn.dataset;
+          activeEditIp = (d.ip || "").trim();
           editForm.action = `/ips/${d.id}/update`;
-          editTitle.textContent = d.ip ? `IP bearbeiten: ${d.ip}` : "IP bearbeiten";
+          editTitle.textContent = activeEditIp ? `IP bearbeiten: ${activeEditIp}` : "IP bearbeiten";
+          inpIsStatic.checked = d.isStatic === "1" || d.isStatic === "true";
           inpMac.value = d.mac || "";
           inpHostname.value = d.customHostname || "";
           inpNote.value = d.note || "";
@@ -309,13 +361,37 @@
         });
       });
 
-      if (closeEditTop && editModal) closeEditTop.addEventListener("click", () => editModal.close());
-      if (cancelEditBtn && editModal) cancelEditBtn.addEventListener("click", () => editModal.close());
-      if (editModal) {
-        editModal.addEventListener("click", (ev) => {
-          if (ev.target === editModal) editModal.close();
+      if (editForm) {
+        editForm.addEventListener("submit", () => {
+          if (saveText) {
+            saveText.textContent = activeEditIp
+              ? `Änderungen für ${activeEditIp} erfolgreich gespeichert.`
+              : "Änderungen erfolgreich gespeichert.";
+          }
+          if (saveBanner) {
+            saveBanner.hidden = false;
+          }
+          if (editModal && typeof editModal.close === "function" && editModal.open) {
+            editModal.close();
+          }
         });
       }
+
+      if (closeEditTop && editModal) closeEditTop.addEventListener("click", () => editModal.close());
+      if (cancelEditBtn && editModal) cancelEditBtn.addEventListener("click", () => editModal.close());
+
+      // Sicherheitsabfrage vor dem Freigeben einer IP-Adresse
+      document.querySelectorAll(".js-release-form").forEach((form) => {
+        form.addEventListener("submit", (ev) => {
+          const ipLabel = (form.dataset.ip || "").trim();
+          const msg = ipLabel
+            ? `Soll die IP-Adresse ${ipLabel} wirklich freigegeben und als "frei" markiert werden?`
+            : 'Soll diese IP-Adresse wirklich freigegeben und als "frei" markiert werden?';
+          if (!window.confirm(msg)) {
+            ev.preventDefault();
+          }
+        });
+      });
     })();
   </script>
 </body>

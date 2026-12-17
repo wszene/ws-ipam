@@ -75,6 +75,27 @@ body {
   font-size: 12px;
 }
 
+/* Status- & Hinweis-Banner */
+.notice-success {
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid #22c55e;
+  color: #bbf7d0;
+  padding: 9px 13px;
+  border-radius: 7px;
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
+.notice-info {
+  background: rgba(211, 167, 42, 0.16);
+  border: 1px solid #d3a72a;
+  color: #fef08a;
+  padding: 9px 13px;
+  border-radius: 7px;
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
 /* Farbskala & Status-Badges */
 .legend {
   display: flex;
@@ -110,13 +131,27 @@ body {
   background: #22c55e;
 }
 
+/* Rot-Grün-Schwäche-freundlich: weißer Hintergrund mit roten Streifen */
 .status-nicht_erreichbar {
-  background: rgba(239, 68, 68, 0.22);
-  color: #f87171;
-  border: 1px solid #ef4444;
+  background: repeating-linear-gradient(
+    -45deg,
+    #ffffff 0px,
+    #ffffff 5px,
+    #fecaca 5px,
+    #fecaca 9px
+  );
+  color: #991b1b;
+  border: 1px solid #dc2626;
 }
 .status-nicht_erreichbar .swatch {
-  background: #ef4444;
+  background: repeating-linear-gradient(
+    -45deg,
+    #ffffff 0px,
+    #ffffff 2px,
+    #dc2626 2px,
+    #dc2626 4px
+  );
+  border: 1px solid #dc2626;
 }
 
 .status-frei {
@@ -157,8 +192,13 @@ button {
   border-color: #555;
 }
 
-button:hover {
+button:hover:not(:disabled) {
   background: #3b3f58;
+}
+
+button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 button.primary {
@@ -167,7 +207,7 @@ button.primary {
   font-weight: 600;
 }
 
-button.primary:hover {
+button.primary:hover:not(:disabled) {
   background: #961414;
 }
 
@@ -373,10 +413,21 @@ button.primary:hover {
   font-weight: 600;
 }
 
+/* Rot-Grün-Schwäche-freundlich: weißer Hintergrund mit roten Streifen */
 .tile-nicht_erreichbar {
-  background: #dc2626;
-  color: #ffffff;
+  background: repeating-linear-gradient(
+    -45deg,
+    #ffffff 0px,
+    #ffffff 4px,
+    #dc2626 4px,
+    #dc2626 8px
+  );
+  color: #7f1d1d;
+  border-color: #dc2626;
   font-weight: 700;
+  text-shadow:
+    0 0 2px #ffffff,
+    0 0 4px #ffffff;
 }
 
 .tile-frei {
@@ -447,7 +498,7 @@ button.release {
   font-weight: 600;
 }
 
-button.release:hover {
+button.release:hover:not(:disabled) {
   background: #961414;
 }
 
@@ -476,7 +527,14 @@ button.release:hover {
 }
 
 .ip-table tr.row-nicht_erreichbar {
-  background: rgba(239, 68, 68, 0.1);
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.92) 0px,
+    rgba(255, 255, 255, 0.92) 6px,
+    rgba(220, 38, 38, 0.24) 6px,
+    rgba(220, 38, 38, 0.24) 12px
+  );
+  color: #111827;
 }
 
 .ip-table tr.row-focus {

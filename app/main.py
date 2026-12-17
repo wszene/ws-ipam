@@ -7,6 +7,7 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request
@@ -198,6 +199,30 @@ def get_available_dns_options() -> list[str]:
     return opts if opts else get_active_default_dns()
 
 
+def _parse_bool_flag(raw: str | None) -> int:
+    """Wandelt Formular-Checkbox-Werte zuverlässig in 1 oder 0 um."""
+    if raw is None:
+        return 0
+    return 1 if str(raw).strip().lower() in {"1", "true", "on", "yes"} else 0
+
+
+def _append_saved_params(target_url: str, saved_ip: str) -> str:
+    """Fügt saved=1 und saved_ip an eine Ziel-URL an, ohne bestehende Parameter zu verlieren."""
+    parts = urlsplit(target_url)
+    query_items = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if k not in {"saved", "saved_ip"}
+    ]
+    query_items.append(("saved", "1"))
+    if saved_ip:
+        query_items.append(("saved_ip", saved_ip))
+    new_query = urlencode(query_items)
+    return urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, new_query, parts.fragment)
+    )
+
+
 # --- Hintergrund-Scanner & App-Lebenszyklus ---
 
 
@@ -302,7 +327,7 @@ async def logout(request: Request) -> RedirectResponse:
 
 
 @app.get("/")
-async def index(request: Request) -> Any:
+async def index(request: Request, added: int = Query(default=0)) -> Any:
     """Lädt alle VLANs samt IP-Kacheln und Statuszählern für die Startseite."""
     redirect = _require_auth(request)
     if redirect:
@@ -324,6 +349,7 @@ async def index(request: Request) -> Any:
                 "vlan_id",
                 "ip",
                 "status",
+                "is_static",
                 "mac_address",
                 "dns_hostname",
                 "custom_hostname",
@@ -353,6 +379,7 @@ async def index(request: Request) -> Any:
         ips_by_vlan.setdefault(vid, []).append(
             {
                 **item,
+                "is_static": int(item.get("is_static") or 0),
                 "mac_address": item.get("mac_address") or "",
                 "last_octet": last_octet,
                 "effective_dns": effective_dns,
@@ -394,6 +421,7 @@ async def index(request: Request) -> Any:
             "available_dns_servers": get_available_dns_options(),
             "scan_interval_seconds": interval_sec,
             "scan_interval_label": format_scan_interval_label(interval_sec),
+            "added": bool(added),
         },
     )
 
@@ -442,7 +470,7 @@ async def add_vlan(
         ensure_subnet_ips(int(new_id), normalized_target)
         await scan_vlan(int(new_id), default_dns_servers=get_active_default_dns())
 
-    return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(url="/?added=1", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @app.post("/vlans/{vlan_id}/delete")
@@ -588,7 +616,10 @@ async def vlan_detail(
     vlan_id: int,
     q: str = Query(default=""),
     status_filter: str = Query(default="", alias="status"),
+    static_filter: str = Query(default="", alias="static"),
     focus_ip: str = Query(default=""),
+    saved: int = Query(default=0),
+    saved_ip: str = Query(default=""),
 ) -> Any:
     """Zeigt die gefilterte IP-Tabelle und Host-Details eines VLANs an."""
     redirect = _require_auth(request)
@@ -607,6 +638,16 @@ async def vlan_detail(
         if status_filter in {"belegt", "nicht_erreichbar", "frei"}:
             sql += " AND status = ?"
             params.append(status_filter)
+
+        clean_static = static_filter.strip().lower()
+        if clean_static in {"1", "true", "static", "yes"}:
+            sql += " AND COALESCE(is_static, 0) = 1"
+            clean_static = "static"
+        elif clean_static in {"0", "false", "dynamic", "no"}:
+            sql += " AND COALESCE(is_static, 0) = 0"
+            clean_static = "dynamic"
+        else:
+            clean_static = ""
 
         clean_q = q.strip()
         if clean_q:
@@ -639,6 +680,7 @@ async def vlan_detail(
         ips.append(
             {
                 **item,
+                "is_static": int(item.get("is_static") or 0),
                 "auto_dns": auto_dns,
                 "manual_dns": manual_dns,
                 "display_dns": display_dns,
@@ -662,7 +704,10 @@ async def vlan_detail(
             "ips": ips,
             "q": clean_q,
             "status_filter": status_filter,
+            "static_filter": clean_static,
             "focus_ip": focus_ip.strip(),
+            "saved": bool(saved),
+            "saved_ip": saved_ip.strip(),
         },
     )
 
@@ -671,6 +716,8 @@ async def vlan_detail(
 async def update_ip_details(
     ip_id: int,
     request: Request,
+    is_static: str = Form(default=""),
+    mac_address: str = Form(default=""),
     custom_hostname: str = Form(default=""),
     note: str = Form(default=""),
     patch_panel: str = Form(default=""),
@@ -678,10 +725,13 @@ async def update_ip_details(
     switch_name: str = Form(default=""),
     cable_label: str = Form(default=""),
 ) -> RedirectResponse:
-    """Speichert manuelle Host- und Verkabelungsdaten für einen IP-Eintrag."""
+    """Speichert manuelle Host-, MAC-, Statik- und Verkabelungsdaten für einen IP-Eintrag."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
+
+    static_flag = _parse_bool_flag(is_static)
+    clean_mac = mac_address.strip().lower()
 
     conn = get_connection()
     try:
@@ -695,6 +745,8 @@ async def update_ip_details(
             """
             UPDATE ips
             SET
+                is_static = ?,
+                mac_address = ?,
                 custom_hostname = ?,
                 note = ?,
                 patch_panel = ?,
@@ -704,6 +756,8 @@ async def update_ip_details(
             WHERE id = ?
             """,
             (
+                static_flag,
+                clean_mac,
                 custom_hostname.strip(),
                 note.strip(),
                 patch_panel.strip(),
@@ -717,11 +771,15 @@ async def update_ip_details(
     finally:
         conn.close()
 
+    ip_str = str(row["ip"])
     referer = request.headers.get("referer")
     if referer and "/vlan/" in referer:
-        return RedirectResponse(url=referer, status_code=status.HTTP_303_SEE_OTHER)
+        return RedirectResponse(
+            url=_append_saved_params(referer, ip_str),
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
     return RedirectResponse(
-        url=f"/vlan/{row['vlan_id']}?focus_ip={row['ip']}#ip-{row['ip'].replace('.', '-')}",
+        url=f"/vlan/{row['vlan_id']}?focus_ip={ip_str}&saved=1&saved_ip={ip_str}#ip-{ip_str.replace('.', '-')}",
         status_code=status.HTTP_303_SEE_OTHER,
     )
 

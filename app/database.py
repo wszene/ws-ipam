@@ -55,6 +55,7 @@ def init_db() -> None:
             ip TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'frei',
             fail_count INTEGER NOT NULL DEFAULT 0,
+            is_static INTEGER NOT NULL DEFAULT 0,
             mac_address TEXT NOT NULL DEFAULT '',
             dns_hostname TEXT NOT NULL DEFAULT '',
             custom_hostname TEXT NOT NULL DEFAULT '',
@@ -69,6 +70,7 @@ def init_db() -> None:
         )
         """
     )
+    _ensure_column(conn, "ips", "is_static", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "ips", "mac_address", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "ips", "custom_hostname", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "ips", "note", "TEXT NOT NULL DEFAULT ''")

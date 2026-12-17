@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - Übersicht</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261216" />
+  <link rel="stylesheet" href="/static/style.css?v=20261217" />
 </head>
 <body>
   <!-- Kopfbereich: mittig Titel (H1) + Subtitle (P), rechts Aktionen -->
   <header class="topbar">
     <div class="topbar-brand">
-      <h1 class="app-title">{{ app_title or "ws-ipam" }}</h1>
+      <h1 class="app-title"><a href="/index">{{ app_title or "ws-ipam" }}</a></h1>
       <p class="app-subtitle">{{ app_subtitle or "Das WS-Home IPAM" }}</p>
     </div>
 
@@ -55,8 +55,25 @@
     <div id="selectedDnsHiddenInputs"></div>
     {% endif %}
 
-    <button type="submit" class="primary">Bereich hinzufügen</button>
+    <button type="submit" id="addAreaSubmitBtn" class="primary">Bereich hinzufügen</button>
   </form>
+
+  <!-- Rückmeldung beim Anlegen/Scannen sowie nach erfolgreichem Anlegen -->
+  <div
+    id="addAreaFeedbackBanner"
+    role="status"
+    aria-live="polite"
+    class="{% if added %}notice-success{% else %}notice-info{% endif %}"
+    {% if not added %}hidden{% endif %}
+  >
+    <span id="addAreaFeedbackText">
+      {% if added %}
+        Bereich wurde angelegt und erfolgreich gescannt.
+      {% else %}
+        Bereich wird angelegt und gescannt – bitte warten...
+      {% endif %}
+    </span>
+  </div>
 
   <!-- Modal zur Mehrfachauswahl von DNS-Servern beim Anlegen -->
   {% if available_dns_servers %}
@@ -193,6 +210,28 @@
 
   <script>
     (function () {
+      // Feedback beim Anlegen und Scannen eines neuen Bereichs
+      const addForm = document.getElementById("addAreaForm");
+      const addSubmitBtn = document.getElementById("addAreaSubmitBtn");
+      const addFeedbackBanner = document.getElementById("addAreaFeedbackBanner");
+      const addFeedbackText = document.getElementById("addAreaFeedbackText");
+
+      if (addForm) {
+        addForm.addEventListener("submit", () => {
+          if (addFeedbackText) {
+            addFeedbackText.textContent = "Bereich wird angelegt und gescannt – bitte warten...";
+          }
+          if (addFeedbackBanner) {
+            addFeedbackBanner.className = "notice-info";
+            addFeedbackBanner.hidden = false;
+          }
+          if (addSubmitBtn) {
+            addSubmitBtn.disabled = true;
+            addSubmitBtn.textContent = "Wird angelegt & gescannt...";
+          }
+        });
+      }
+
       // DNS-Auswahl-Modal beim Anlegen eines Bereichs
       const openBtn = document.getElementById("openDnsModalBtn");
       const modal = document.getElementById("dnsSelectModal");
