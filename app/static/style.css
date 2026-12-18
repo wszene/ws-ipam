@@ -87,6 +87,82 @@
   --col-action: 11%;
 }
 
+/* Optionales High-Contrast-Theme */
+:root[data-theme="high-contrast"],
+[data-theme="high-contrast"] {
+  --bg-page: #000000;
+  --bg-card: #0b0b0b;
+  --bg-panel: #111111;
+  --bg-input: #000000;
+  --bg-login: #0b0b0b;
+  --bg-table-head: #161616;
+  --bg-btn: #1f2438;
+  --bg-btn-hover: #323a59;
+  --bg-link: #141826;
+  --bg-link-hover: #242b42;
+  --bg-primary: #990000;
+  --bg-primary-hover: #bd0000;
+  --bg-tile-free: #16181d;
+
+  --border-input: #ffffff;
+  --border-btn: #ffffff;
+  --border-link: #ffd54f;
+  --border-subtle: #9ca3af;
+  --border-panel: #d1d5db;
+  --border-login: #ffffff;
+  --border-table-row: #6b7280;
+  --border-divider: #9ca3af;
+  --border-modal: #ffffff;
+  --border-accent: #ffdf4d;
+
+  --text-main: #ffffff;
+  --text-bright: #ffffff;
+  --text-soft: #ffffff;
+  --text-label: #ffffff;
+  --text-muted: #e5e7eb;
+  --text-manual: #fde047;
+  --text-hint-muted: #d1d5db;
+
+  --ok-bg: rgba(22, 163, 74, 0.28);
+  --ok-badge-bg: rgba(22, 163, 74, 0.34);
+  --ok-row-bg: rgba(22, 163, 74, 0.14);
+  --ok-copied-bg: rgba(22, 163, 74, 0.38);
+  --ok-toast-bg: #052e16;
+  --ok-border: #4ade80;
+  --ok-text: #86efac;
+  --ok-banner-text: #dcfce7;
+  --ok-toast-text: #ffffff;
+  --ok-tile-bg: #15803d;
+
+  --warn-bg: rgba(255, 223, 77, 0.24);
+  --warn-highlight-bg: rgba(255, 223, 77, 0.24);
+  --warn-text: #fffbeb;
+
+  --err-bg: rgba(220, 38, 38, 0.34);
+  --err-toast-bg: #450a0a;
+  --err-border: #ff6b6b;
+  --err-text: #ffffff;
+  --err-badge-text: #7f1d1d;
+  --err-tile-text: #450a0a;
+  --err-stripe-solid: #b91c1c;
+  --err-stripe-light: #fca5a5;
+  --err-row-stripe-white: rgba(255, 255, 255, 0.98);
+  --err-row-stripe-red: rgba(185, 28, 28, 0.42);
+
+  --free-bg: #111827;
+  --free-border: #e5e7eb;
+  --free-tile-border: #9ca3af;
+}
+
+[data-theme="high-contrast"] :focus-visible {
+  outline: 2px solid var(--border-accent);
+  outline-offset: 2px;
+}
+
+[data-theme="high-contrast"] .subnet-card tbody tr:nth-child(even) {
+  background: rgba(255, 255, 255, 0.1);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -305,6 +381,11 @@ button.primary {
 
 button.primary:hover:not(:disabled) {
   background: var(--bg-primary-hover);
+}
+
+.theme-toggle-btn.is-active {
+  border-color: var(--border-accent);
+  box-shadow: inset 0 0 0 1px var(--border-accent);
 }
 
 .btn-link {
