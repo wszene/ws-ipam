@@ -7,17 +7,16 @@
   <script>
     (function () {
       try {
-        var savedTheme = localStorage.getItem("ws_ipam_theme");
-        if (savedTheme === "high-contrast") {
+        if (localStorage.getItem("ws_ipam_theme") === "high-contrast") {
           document.documentElement.setAttribute("data-theme", "high-contrast");
         }
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/style.css?v=20261218d" />
+  <link rel="stylesheet" href="/static/style.css?v=20261218e" />
 </head>
 <body>
-  <!-- Kopfbereich: mittig Titel + Subtitle, rechts Navigation, Kontrast-Schalter und Scan-Aktionen -->
+  <!-- Kopfbereich: mittig Titel + Subtitle, rechts Navigation und Scan-Aktionen -->
   <header class="topbar">
     <div class="topbar-brand">
       <h1 class="app-title"><a href="/">{{ app_title or "ws-ipam" }}</a></h1>
@@ -27,13 +26,6 @@
     <div class="subnet-actions">
       <a href="/" class="btn-link">Übersicht</a>
       <a href="/settings" class="btn-link">Settings</a>
-      <button
-        type="button"
-        id="themeToggleBtn"
-        class="theme-toggle-btn"
-        aria-pressed="false"
-        title="Zwischen Standard-Dark-Theme und High-Contrast-Theme umschalten"
-      >Kontrast: Aus</button>
       <form method="post" action="/scan/{{ vlan.id }}" class="inline-form">
         <button type="submit" class="primary">Jetzt scannen</button>
       </form>
@@ -330,35 +322,15 @@
 
   <script>
     (function () {
-      // Theme-Umschalter (Standard <-> High-Contrast) mit localStorage
-      const themeToggleBtn = document.getElementById("themeToggleBtn");
-      const THEME_STORAGE_KEY = "ws_ipam_theme";
-
-      function syncThemeUi() {
-        const isHighContrast =
-          document.documentElement.getAttribute("data-theme") === "high-contrast";
-        if (themeToggleBtn) {
-          themeToggleBtn.textContent = isHighContrast ? "Kontrast: An" : "Kontrast: Aus";
-          themeToggleBtn.setAttribute("aria-pressed", isHighContrast ? "true" : "false");
-          themeToggleBtn.classList.toggle("is-active", isHighContrast);
+      // Theme über andere Tabs synchron halten (Schalter sitzt auf der Startseite)
+      window.addEventListener("storage", (ev) => {
+        if (ev.key !== "ws_ipam_theme") return;
+        if (ev.newValue === "high-contrast") {
+          document.documentElement.setAttribute("data-theme", "high-contrast");
+        } else {
+          document.documentElement.removeAttribute("data-theme");
         }
-      }
-
-      if (themeToggleBtn) {
-        syncThemeUi();
-        themeToggleBtn.addEventListener("click", () => {
-          const isHighContrast =
-            document.documentElement.getAttribute("data-theme") === "high-contrast";
-          if (isHighContrast) {
-            document.documentElement.removeAttribute("data-theme");
-            try { localStorage.removeItem(THEME_STORAGE_KEY); } catch (_) {}
-          } else {
-            document.documentElement.setAttribute("data-theme", "high-contrast");
-            try { localStorage.setItem(THEME_STORAGE_KEY, "high-contrast"); } catch (_) {}
-          }
-          syncThemeUi();
-        });
-      }
+      });
 
       // Host-Info-Dialog befüllen und öffnen
       const infoModal = document.getElementById("ipInfoModal");

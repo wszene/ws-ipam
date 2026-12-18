@@ -4,7 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - Einstellungen</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261216" />
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("ws_ipam_theme") === "high-contrast") {
+          document.documentElement.setAttribute("data-theme", "high-contrast");
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/style.css?v=20261218e" />
 </head>
 <body>
   <!-- Kopfbereich: mittig Titel + Subtitle, rechts Zurück-Link -->
@@ -140,6 +149,16 @@
 
   <script>
     (function () {
+      // Theme über andere Tabs synchron halten (Schalter sitzt auf der Startseite)
+      window.addEventListener("storage", (ev) => {
+        if (ev.key !== "ws_ipam_theme") return;
+        if (ev.newValue === "high-contrast") {
+          document.documentElement.setAttribute("data-theme", "high-contrast");
+        } else {
+          document.documentElement.removeAttribute("data-theme");
+        }
+      });
+
       // Blendet das Sekundenfeld nur bei manueller Auswahl ein und synchronisiert Presets
       const presetSelect = document.getElementById("scan_interval_preset");
       const customBox = document.getElementById("customIntervalBox");

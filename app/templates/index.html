@@ -4,7 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - Übersicht</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261217" />
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("ws_ipam_theme") === "high-contrast") {
+          document.documentElement.setAttribute("data-theme", "high-contrast");
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/style.css?v=20261218e" />
 </head>
 <body>
   <!-- Kopfbereich: mittig Titel (H1) + Subtitle (P), rechts Aktionen -->
@@ -16,6 +25,13 @@
 
     <div class="subnet-actions">
       <a href="/settings" class="btn-link">Settings</a>
+      <button
+        type="button"
+        id="themeToggleBtn"
+        class="theme-toggle-btn"
+        aria-pressed="false"
+        title="Zwischen Standard-Dark-Theme und High-Contrast-Theme umschalten"
+      >Kontrast: Aus</button>
       <form method="post" action="/scan-all" class="inline-form">
         <button type="submit" class="btn-link">Alle Netze scannen</button>
       </form>
@@ -210,6 +226,51 @@
 
   <script>
     (function () {
+      // Theme-Umschalter (Standard <-> High-Contrast) mit localStorage & Tab-Sync
+      const themeToggleBtn = document.getElementById("themeToggleBtn");
+      const THEME_STORAGE_KEY = "ws_ipam_theme";
+
+      function applyTheme(themeValue) {
+        if (themeValue === "high-contrast") {
+          document.documentElement.setAttribute("data-theme", "high-contrast");
+        } else {
+          document.documentElement.removeAttribute("data-theme");
+        }
+        syncThemeUi();
+      }
+
+      function syncThemeUi() {
+        const isHighContrast =
+          document.documentElement.getAttribute("data-theme") === "high-contrast";
+        if (themeToggleBtn) {
+          themeToggleBtn.textContent = isHighContrast ? "Kontrast: An" : "Kontrast: Aus";
+          themeToggleBtn.setAttribute("aria-pressed", isHighContrast ? "true" : "false");
+          themeToggleBtn.classList.toggle("is-active", isHighContrast);
+        }
+      }
+
+      if (themeToggleBtn) {
+        syncThemeUi();
+        themeToggleBtn.addEventListener("click", () => {
+          const isHighContrast =
+            document.documentElement.getAttribute("data-theme") === "high-contrast";
+          const nextTheme = isHighContrast ? "" : "high-contrast";
+          try {
+            if (nextTheme) {
+              localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+            } else {
+              localStorage.removeItem(THEME_STORAGE_KEY);
+            }
+          } catch (_) {}
+          applyTheme(nextTheme);
+        });
+      }
+
+      window.addEventListener("storage", (ev) => {
+        if (ev.key !== THEME_STORAGE_KEY) return;
+        applyTheme(ev.newValue || "");
+      });
+
       // Feedback beim Anlegen und Scannen eines neuen Bereichs
       const addForm = document.getElementById("addAreaForm");
       const addSubmitBtn = document.getElementById("addAreaSubmitBtn");
