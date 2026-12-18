@@ -732,6 +732,7 @@ async def update_ip_details(
 
     static_flag = _parse_bool_flag(is_static)
     clean_mac = mac_address.strip().lower()
+    clean_note = note.replace("\r\n", "\n").replace("\r", "\n").strip()
 
     conn = get_connection()
     try:
@@ -759,7 +760,7 @@ async def update_ip_details(
                 static_flag,
                 clean_mac,
                 custom_hostname.strip(),
-                note.strip(),
+                clean_note,
                 patch_panel.strip(),
                 switch_port.strip(),
                 switch_name.strip(),

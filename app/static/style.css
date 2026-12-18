@@ -36,6 +36,15 @@ body {
   color: #fff;
 }
 
+.app-title a {
+  color: #d3a72a;
+  text-decoration: none;
+}
+
+.app-title a:hover {
+  color: #fff;
+}
+
 .app-subtitle {
   margin: 4px 0 0 0;
   font-size: 13px;
@@ -177,6 +186,7 @@ form.inline {
 }
 
 input,
+textarea,
 button {
   padding: 7px 10px;
   border-radius: 5px;
@@ -184,6 +194,7 @@ button {
   background: #141414;
   color: #fff;
   font-size: 13px;
+  font-family: inherit;
 }
 
 button {
@@ -352,6 +363,11 @@ button.primary:hover:not(:disabled) {
 
 .subnet-card td {
   text-align: left;
+}
+
+.note-cell {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .subnet-card tbody tr:nth-child(odd) {
@@ -608,9 +624,11 @@ dialog .modal-field label {
 
 dialog .modal-field input[type="text"],
 dialog .modal-field input[type="number"],
-dialog .modal-field select {
+dialog .modal-field select,
+dialog .modal-field textarea {
   width: 100%;
   box-sizing: border-box;
+  resize: vertical;
 }
 
 dialog .dns-check-list {
@@ -692,6 +710,7 @@ dialog .modal-actions {
 .ip-info-grid dd {
   margin: 0;
   word-break: break-word;
+  white-space: pre-line;
 }
 
 /* Tabellen- und Formular-Helfer */
