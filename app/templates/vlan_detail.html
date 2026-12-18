@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_title or "ws-ipam" }} - {{ vlan.name }}</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261218" />
+  <link rel="stylesheet" href="/static/style.css?v=20261218c" />
 </head>
 <body>
   <!-- Kopfbereich: mittig Titel + Subtitle, rechts Navigation und Scan-Aktionen -->
@@ -39,7 +39,7 @@
       </div>
     </div>
 
-    <!-- Erfolgsmeldung nach dem Speichern (sofort beim Submit sowie nach Redirect) -->
+    <!-- Erfolgsmeldung nach dem Speichern oder Kopieren -->
     <div
       id="saveSuccessBanner"
       role="status"
@@ -85,6 +85,7 @@
     <table class="ip-detail-table">
       <colgroup>
         <col class="col-ip" />
+        <col class="col-status" />
         <col class="col-static" />
         <col class="col-mac" />
         <col class="col-dns" />
@@ -94,6 +95,7 @@
       <thead>
         <tr>
           <th>IP-Adresse</th>
+          <th>Status</th>
           <th>Statische IP</th>
           <th>MAC-Adresse</th>
           <th>DNS-Name</th>
@@ -109,22 +111,38 @@
           class="{% if focus_ip and focus_ip == item.ip %}highlight-row{% endif %}"
         >
           <td>
-            <button
-              type="button"
-              class="ip-info-trigger js-ip-info-btn"
-              data-ip="{{ item.ip }}"
-              data-status="{{ item.status or '' }}"
-              data-static="{{ 'Ja' if item.is_static else 'Nein' }}"
-              data-mac="{{ item.mac_address or '' }}"
-              data-auto-dns="{{ item.auto_dns or item.dns_hostname or '' }}"
-              data-manual-dns="{{ item.manual_dns or item.custom_hostname or '' }}"
-              data-note="{{ item.note or '' }}"
-              data-patch-panel="{{ item.patch_panel or '' }}"
-              data-switch-name="{{ item.switch_name or '' }}"
-              data-switch-port="{{ item.switch_port or '' }}"
-              data-cable-label="{{ item.cable_label or '' }}"
-            >{{ item.ip }}</button>
-            <span class="badge status-{{ item.status }} status-badge-inline">{{ item.status }}</span>
+            <div class="copy-cell">
+              <button
+                type="button"
+                class="ip-info-trigger js-ip-info-btn"
+                data-ip="{{ item.ip }}"
+                data-status="{{ item.status or '' }}"
+                data-static="{{ 'Ja' if item.is_static else 'Nein' }}"
+                data-mac="{{ item.mac_address or '' }}"
+                data-auto-dns="{{ item.auto_dns or item.dns_hostname or '' }}"
+                data-manual-dns="{{ item.manual_dns or item.custom_hostname or '' }}"
+                data-note="{{ item.note or '' }}"
+                data-patch-panel="{{ item.patch_panel or '' }}"
+                data-switch-name="{{ item.switch_name or '' }}"
+                data-switch-port="{{ item.switch_port or '' }}"
+                data-cable-label="{{ item.cable_label or '' }}"
+              >{{ item.ip }}</button>
+              <button
+                type="button"
+                class="copy-btn js-copy-btn"
+                data-copy-value="{{ item.ip }}"
+                data-copy-label="IP-Adresse"
+                title="IP-Adresse kopieren"
+                aria-label="IP-Adresse {{ item.ip }} kopieren"
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
+                  <path d="M4 2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V2zm2-1a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H6zM2 5a1 1 0 0 0-1 1v8a2 2 0 0 0 2 2h6a1 1 0 0 0 1-1v-1H9v1H3a1 1 0 0 1-1-1V6h1V5H2z"/>
+                </svg>
+              </button>
+            </div>
+          </td>
+          <td class="col-status-cell">
+            <span class="badge status-{{ item.status }}">{{ item.status }}</span>
           </td>
           <td class="col-static-cell">
             {% if item.is_static %}
@@ -135,7 +153,21 @@
           </td>
           <td>
             {% if item.mac_address %}
-              <code>{{ item.mac_address }}</code>
+              <div class="copy-cell">
+                <code>{{ item.mac_address }}</code>
+                <button
+                  type="button"
+                  class="copy-btn js-copy-btn"
+                  data-copy-value="{{ item.mac_address }}"
+                  data-copy-label="MAC-Adresse"
+                  title="MAC-Adresse kopieren"
+                  aria-label="MAC-Adresse {{ item.mac_address }} kopieren"
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
+                    <path d="M4 2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V2zm2-1a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H6zM2 5a1 1 0 0 0-1 1v8a2 2 0 0 0 2 2h6a1 1 0 0 0 1-1v-1H9v1H3a1 1 0 0 1-1-1V6h1V5H2z"/>
+                  </svg>
+                </button>
+              </div>
             {% elif item.status == "belegt" %}
               <span class="hint-manual">bitte manuell eintragen</span>
             {% else %}
@@ -144,7 +176,21 @@
           </td>
           <td>
             {% if item.display_dns %}
-              {{ item.display_dns }}
+              <div class="copy-cell">
+                <span class="copy-text">{{ item.display_dns }}</span>
+                <button
+                  type="button"
+                  class="copy-btn js-copy-btn"
+                  data-copy-value="{{ item.display_dns }}"
+                  data-copy-label="DNS-Name"
+                  title="DNS-Name kopieren"
+                  aria-label="DNS-Name {{ item.display_dns }} kopieren"
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
+                    <path d="M4 2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V2zm2-1a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H6zM2 5a1 1 0 0 0-1 1v8a2 2 0 0 0 2 2h6a1 1 0 0 0 1-1v-1H9v1H3a1 1 0 0 1-1-1V6h1V5H2z"/>
+                  </svg>
+                </button>
+              </div>
             {% elif item.status == "belegt" %}
               <span class="hint-manual">bitte manuell eintragen</span>
             {% else %}
@@ -183,7 +229,7 @@
         </tr>
         {% else %}
         <tr>
-          <td colspan="6" class="sub">Keine IP-Einträge für diesen Filter gefunden.</td>
+          <td colspan="7" class="sub">Keine IP-Einträge für diesen Filter gefunden.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -387,6 +433,91 @@
 
       if (closeEditTop && editModal) closeEditTop.addEventListener("click", () => editModal.close());
       if (cancelEditBtn && editModal) cancelEditBtn.addEventListener("click", () => editModal.close());
+
+      // Zwischenablage-Funktion mit Fallback für HTTP-Kontexte
+      async function copyToClipboard(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return;
+        }
+        const helper = document.createElement("textarea");
+        helper.value = text;
+        helper.setAttribute("readonly", "");
+        helper.style.position = "fixed";
+        helper.style.left = "-9999px";
+        document.body.appendChild(helper);
+        helper.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(helper);
+        if (!ok) {
+          throw new Error("execCommand copy fehlgeschlagen");
+        }
+      }
+
+      function showCopyToast(message, isError) {
+        let toast = document.getElementById("copyToast");
+        if (!toast) {
+          toast = document.createElement("div");
+          toast.id = "copyToast";
+          toast.className = "copy-toast";
+          toast.setAttribute("role", "status");
+          toast.setAttribute("aria-live", "polite");
+          document.body.appendChild(toast);
+        }
+        toast.textContent = message;
+        toast.classList.toggle("is-error", Boolean(isError));
+        toast.classList.add("is-visible");
+
+        clearTimeout(toast._hideTimer);
+        toast._hideTimer = setTimeout(() => {
+          toast.classList.remove("is-visible");
+        }, 2200);
+      }
+
+      const checkIconSvg =
+        '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">' +
+        '<path d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z"/>' +
+        "</svg>";
+
+      document.querySelectorAll(".js-copy-btn").forEach((btn) => {
+        const defaultHtml = btn.innerHTML;
+        let resetTimer = null;
+
+        btn.addEventListener("click", async () => {
+          const val = (btn.dataset.copyValue || "").trim();
+          const label = btn.dataset.copyLabel || "Wert";
+          if (!val) return;
+
+          try {
+            await copyToClipboard(val);
+            const msg = `Inhalt der Spalte ${label} in die Zwischenablage kopiert.`;
+            btn.classList.add("is-copied");
+            btn.innerHTML = checkIconSvg;
+            if (saveText) {
+              saveText.textContent = msg;
+            }
+            if (saveBanner) {
+              saveBanner.hidden = false;
+            }
+            showCopyToast(msg, false);
+          } catch (_) {
+            const errMsg = `Inhalt der Spalte ${label} konnte nicht kopiert werden.`;
+            if (saveText) {
+              saveText.textContent = errMsg;
+            }
+            if (saveBanner) {
+              saveBanner.hidden = false;
+            }
+            showCopyToast(errMsg, true);
+          }
+
+          if (resetTimer) clearTimeout(resetTimer);
+          resetTimer = setTimeout(() => {
+            btn.classList.remove("is-copied");
+            btn.innerHTML = defaultHtml;
+          }, 1500);
+        });
+      });
 
       // Sicherheitsabfrage vor dem Freigeben einer IP-Adresse
       document.querySelectorAll(".js-release-form").forEach((form) => {
