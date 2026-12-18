@@ -328,6 +328,30 @@ button.primary:hover:not(:disabled) {
   border: 1px solid #d3a72a;
 }
 
+.subnet-card table.ip-detail-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.ip-detail-table col.col-ip {
+  width: 15%;
+}
+.ip-detail-table col.col-static {
+  width: 9%;
+}
+.ip-detail-table col.col-mac {
+  width: 14%;
+}
+.ip-detail-table col.col-dns {
+  width: 20%;
+}
+.ip-detail-table col.col-note {
+  width: 31%;
+}
+.ip-detail-table col.col-action {
+  width: 11%;
+}
+
 .filter-form-spaced {
   position: sticky;
   top: 0;
@@ -355,6 +379,8 @@ button.primary:hover:not(:disabled) {
   vertical-align: middle;
   padding: 8px 12px;
   border: 1px solid #d3a72a;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .subnet-card th {
@@ -363,6 +389,15 @@ button.primary:hover:not(:disabled) {
 
 .subnet-card td {
   text-align: left;
+}
+
+.ip-detail-table td.col-static-cell {
+  text-align: center;
+}
+
+.ip-detail-table code {
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .note-cell {

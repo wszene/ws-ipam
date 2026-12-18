@@ -10,7 +10,7 @@
   <!-- Kopfbereich: mittig Titel + Subtitle, rechts Navigation und Scan-Aktionen -->
   <header class="topbar">
     <div class="topbar-brand">
-      <h1 class="app-title"><a href="/">{{ app_title or "ws-ipam" }}</a></h1>
+      <h1 class="app-title">{{ app_title or "ws-ipam" }}</h1>
       <p class="app-subtitle">{{ app_subtitle or "Das WS-Home IPAM" }}</p>
     </div>
 
@@ -82,7 +82,15 @@
       {% endif %}
     </form>
 
-    <table>
+    <table class="ip-detail-table">
+      <colgroup>
+        <col class="col-ip" />
+        <col class="col-static" />
+        <col class="col-mac" />
+        <col class="col-dns" />
+        <col class="col-note" />
+        <col class="col-action" />
+      </colgroup>
       <thead>
         <tr>
           <th>IP-Adresse</th>
@@ -118,7 +126,7 @@
             >{{ item.ip }}</button>
             <span class="badge status-{{ item.status }} status-badge-inline">{{ item.status }}</span>
           </td>
-          <td>
+          <td class="col-static-cell">
             {% if item.is_static %}
               <span class="badge">Ja</span>
             {% else %}
