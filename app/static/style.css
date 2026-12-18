@@ -1,15 +1,100 @@
 /* Grundlayout & Reset */
+:root {
+  /* Flächen & Rahmen */
+  --bg-page: #141414;
+  --bg-card: #1a1a1a;
+  --bg-panel: #1c1c1c;
+  --bg-input: #141414;
+  --bg-login: #1b1b1b;
+  --bg-table-head: #202020;
+  --bg-btn: #2c2f42;
+  --bg-btn-hover: #3b3f58;
+  --bg-link: #242636;
+  --bg-link-hover: #32364d;
+  --bg-primary: #7b1010;
+  --bg-primary-hover: #961414;
+  --bg-tile-free: #242629;
+
+  --border-input: #444;
+  --border-btn: #555;
+  --border-link: #454966;
+  --border-subtle: #2b2b2b;
+  --border-panel: #2c2c2c;
+  --border-login: #2e2e2e;
+  --border-table-row: #2a2a2a;
+  --border-divider: #2b2f42;
+  --border-modal: #3f435c;
+  --border-accent: #d3a72a;
+
+  /* Text */
+  --text-main: #eee;
+  --text-bright: #fff;
+  --text-soft: #f3f4f6;
+  --text-label: #cbd5e1;
+  --text-muted: #9ca3af;
+  --text-manual: #9aa0a6;
+  --text-hint-muted: #7a8088;
+
+  /* Status & Feedback */
+  --ok-bg: rgba(34, 197, 94, 0.16);
+  --ok-badge-bg: rgba(34, 197, 94, 0.18);
+  --ok-row-bg: rgba(34, 197, 94, 0.05);
+  --ok-copied-bg: rgba(34, 197, 94, 0.2);
+  --ok-toast-bg: rgba(20, 40, 28, 0.96);
+  --ok-border: #22c55e;
+  --ok-text: #4ade80;
+  --ok-banner-text: #bbf7d0;
+  --ok-toast-text: #dcfce7;
+  --ok-tile-bg: #16a34a;
+
+  --warn-bg: rgba(211, 167, 42, 0.16);
+  --warn-highlight-bg: rgba(211, 167, 42, 0.14);
+  --warn-text: #fef08a;
+
+  --err-bg: rgba(239, 68, 68, 0.18);
+  --err-toast-bg: rgba(69, 16, 16, 0.96);
+  --err-border: #ef4444;
+  --err-text: #fca5a5;
+  --err-badge-text: #991b1b;
+  --err-tile-text: #7f1d1d;
+  --err-stripe-solid: #dc2626;
+  --err-stripe-light: #fecaca;
+  --err-row-stripe-white: rgba(255, 255, 255, 0.92);
+  --err-row-stripe-red: rgba(220, 38, 38, 0.24);
+
+  --free-bg: rgba(148, 163, 184, 0.14);
+  --free-border: #64748b;
+  --free-tile-border: #32353a;
+
+  /* Typografie & Layout */
+  --font-sans: system-ui, -apple-system, sans-serif;
+  --radius-tile: 3px;
+  --radius-copy: 4px;
+  --radius-control: 5px;
+  --radius-chip: 6px;
+  --radius-notice: 7px;
+  --radius-panel: 8px;
+  --radius-card: 10px;
+  --radius-pill: 999px;
+
+  /* Detailtabelle – Spaltenbreiten */
+  --col-ip: 12%;
+  --col-status: 11%;
+  --col-static: 8%;
+  --col-mac: 14%;
+  --col-dns: 17%;
+  --col-note: 27%;
+  --col-action: 11%;
+}
+
 * {
   box-sizing: border-box;
 }
 
 body {
-  font-family:
-    system-ui,
-    -apple-system,
-    sans-serif;
-  background: #141414;
-  color: #eee;
+  font-family: var(--font-sans);
+  background: var(--bg-page);
+  color: var(--text-main);
   margin: 0;
   padding: 20px;
 }
@@ -33,23 +118,23 @@ body {
   font-size: 24px;
   line-height: 1.2;
   font-weight: 700;
-  color: #fff;
+  color: var(--text-bright);
 }
 
 .app-title a {
-  color: #d3a72a;
+  color: var(--border-accent);
   text-decoration: none;
 }
 
 .app-title a:hover {
-  color: #fff;
+  color: var(--text-bright);
 }
 
 .app-subtitle {
   margin: 4px 0 0 0;
   font-size: 13px;
   line-height: 1.35;
-  color: #9ca3af;
+  color: var(--text-muted);
 }
 
 .topbar .subnet-actions {
@@ -80,27 +165,27 @@ body {
 }
 
 .sub {
-  color: #9ca3af;
+  color: var(--text-muted);
   font-size: 12px;
 }
 
 /* Status- & Hinweis-Banner */
 .notice-success {
-  background: rgba(34, 197, 94, 0.16);
-  border: 1px solid #22c55e;
-  color: #bbf7d0;
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-border);
+  color: var(--ok-banner-text);
   padding: 9px 13px;
-  border-radius: 7px;
+  border-radius: var(--radius-notice);
   font-size: 13px;
   margin-bottom: 14px;
 }
 
 .notice-info {
-  background: rgba(211, 167, 42, 0.16);
-  border: 1px solid #d3a72a;
-  color: #fef08a;
+  background: var(--warn-bg);
+  border: 1px solid var(--border-accent);
+  color: var(--warn-text);
   padding: 9px 13px;
-  border-radius: 7px;
+  border-radius: var(--radius-notice);
   font-size: 13px;
   margin-bottom: 14px;
 }
@@ -119,7 +204,7 @@ body {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-weight: 600;
   font-size: 12px;
 }
@@ -132,44 +217,44 @@ body {
 }
 
 .status-belegt {
-  background: rgba(34, 197, 94, 0.18);
-  color: #4ade80;
-  border: 1px solid #22c55e;
+  background: var(--ok-badge-bg);
+  color: var(--ok-text);
+  border: 1px solid var(--ok-border);
 }
 .status-belegt .swatch {
-  background: #22c55e;
+  background: var(--ok-border);
 }
 
 /* Rot-Grün-Schwäche-freundlich: weißer Hintergrund mit roten Streifen */
 .status-nicht_erreichbar {
   background: repeating-linear-gradient(
     -45deg,
-    #ffffff 0px,
-    #ffffff 5px,
-    #fecaca 5px,
-    #fecaca 9px
+    var(--text-bright) 0px,
+    var(--text-bright) 5px,
+    var(--err-stripe-light) 5px,
+    var(--err-stripe-light) 9px
   );
-  color: #991b1b;
-  border: 1px solid #dc2626;
+  color: var(--err-badge-text);
+  border: 1px solid var(--err-stripe-solid);
 }
 .status-nicht_erreichbar .swatch {
   background: repeating-linear-gradient(
     -45deg,
-    #ffffff 0px,
-    #ffffff 2px,
-    #dc2626 2px,
-    #dc2626 4px
+    var(--text-bright) 0px,
+    var(--text-bright) 2px,
+    var(--err-stripe-solid) 2px,
+    var(--err-stripe-solid) 4px
   );
-  border: 1px solid #dc2626;
+  border: 1px solid var(--err-stripe-solid);
 }
 
 .status-frei {
-  background: rgba(148, 163, 184, 0.14);
-  color: #cbd5e1;
-  border: 1px solid #64748b;
+  background: var(--free-bg);
+  color: var(--text-label);
+  border: 1px solid var(--free-border);
 }
 .status-frei .swatch {
-  background: #475569;
+  background: var(--free-border);
 }
 
 /* Formulare & Buttons */
@@ -178,10 +263,10 @@ form.inline {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  background: #1c1c1c;
-  border: 1px solid #2c2c2c;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-panel);
   padding: 12px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   margin-bottom: 22px;
 }
 
@@ -189,22 +274,22 @@ input,
 textarea,
 button {
   padding: 7px 10px;
-  border-radius: 5px;
-  border: 1px solid #444;
-  background: #141414;
-  color: #fff;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-input);
+  background: var(--bg-input);
+  color: var(--text-bright);
   font-size: 13px;
   font-family: inherit;
 }
 
 button {
   cursor: pointer;
-  background: #2c2f42;
-  border-color: #555;
+  background: var(--bg-btn);
+  border-color: var(--border-btn);
 }
 
 button:hover:not(:disabled) {
-  background: #3b3f58;
+  background: var(--bg-btn-hover);
 }
 
 button:disabled {
@@ -213,35 +298,35 @@ button:disabled {
 }
 
 button.primary {
-  background: #7b1010;
-  border-color: #d3a72a;
+  background: var(--bg-primary);
+  border-color: var(--border-accent);
   font-weight: 600;
 }
 
 button.primary:hover:not(:disabled) {
-  background: #961414;
+  background: var(--bg-primary-hover);
 }
 
 .btn-link {
   display: inline-block;
   padding: 6px 10px;
-  border-radius: 5px;
-  background: #242636;
-  border: 1px solid #454966;
-  color: #eee;
+  border-radius: var(--radius-control);
+  background: var(--bg-link);
+  border: 1px solid var(--border-link);
+  color: var(--text-main);
   text-decoration: none;
   font-size: 12px;
 }
 
 .btn-link:hover {
-  background: #32364d;
+  background: var(--bg-link-hover);
 }
 
 /* Netz-Karten & Kachel-Matrix */
 .subnet-card {
-  background: #1a1a1a;
-  border: 1px solid #2b2b2b;
-  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
   padding: 16px;
   margin-bottom: 20px;
 }
@@ -262,12 +347,12 @@ button.primary:hover:not(:disabled) {
 .subnet-title {
   font-size: 16px;
   font-weight: 700;
-  color: #fff;
+  color: var(--text-bright);
   text-decoration: none;
 }
 
 .subnet-title:hover {
-  color: #d3a72a;
+  color: var(--border-accent);
 }
 
 .subnet-actions {
@@ -312,7 +397,7 @@ button.primary:hover:not(:disabled) {
 
 .vlan-chevron {
   display: inline-block;
-  color: #d3a72a;
+  color: var(--border-accent);
   font-size: 13px;
   transition: transform 0.15s ease;
 }
@@ -325,7 +410,7 @@ button.primary:hover:not(:disabled) {
 .subnet-card table {
   width: 100%;
   border-collapse: collapse;
-  border: 1px solid #d3a72a;
+  border: 1px solid var(--border-accent);
 }
 
 .subnet-card table.ip-detail-table {
@@ -334,54 +419,54 @@ button.primary:hover:not(:disabled) {
 }
 
 .ip-detail-table col.col-ip {
-  width: 12%;
+  width: var(--col-ip);
 }
 .ip-detail-table col.col-status {
-  width: 11%;
+  width: var(--col-status);
 }
 .ip-detail-table col.col-static {
-  width: 8%;
+  width: var(--col-static);
 }
 .ip-detail-table col.col-mac {
-  width: 14%;
+  width: var(--col-mac);
 }
 .ip-detail-table col.col-dns {
-  width: 17%;
+  width: var(--col-dns);
 }
 .ip-detail-table col.col-note {
-  width: 27%;
+  width: var(--col-note);
 }
 .ip-detail-table col.col-action {
-  width: 11%;
+  width: var(--col-action);
 }
 
 .filter-form-spaced {
   position: sticky;
   top: 0;
   z-index: 6;
-  background: #1a1a1a;
+  background: var(--bg-card);
   padding: 10px 0;
   margin-bottom: 0;
-  border-bottom: 1px solid #2b2f42;
+  border-bottom: 1px solid var(--border-divider);
 }
 
 .subnet-card thead {
-  border: 1px solid #d3a72a;
+  border: 1px solid var(--border-accent);
 }
 
 .subnet-card thead th {
   position: sticky;
   top: 60px;
   z-index: 5;
-  background: #1a1a1a;
-  box-shadow: inset 0 -1px 0 #2b2f42;
+  background: var(--bg-card);
+  box-shadow: inset 0 -1px 0 var(--border-divider);
 }
 
 .subnet-card th,
 .subnet-card td {
   vertical-align: middle;
   padding: 8px 12px;
-  border: 1px solid #d3a72a;
+  border: 1px solid var(--border-accent);
   overflow-wrap: anywhere;
   word-break: break-word;
 }
@@ -429,22 +514,22 @@ button.primary:hover:not(:disabled) {
   width: 24px;
   height: 24px;
   padding: 0;
-  border-radius: 4px;
-  border: 1px solid #3f435c;
-  background: #222536;
-  color: #cbd5e1;
+  border-radius: var(--radius-copy);
+  border: 1px solid var(--border-modal);
+  background: var(--bg-link);
+  color: var(--text-label);
 }
 
 .copy-btn:hover:not(:disabled) {
-  background: #32364d;
-  border-color: #d3a72a;
-  color: #fff;
+  background: var(--bg-link-hover);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 
 .copy-btn.is-copied {
-  border-color: #22c55e;
-  background: rgba(34, 197, 94, 0.2);
-  color: #4ade80;
+  border-color: var(--ok-border);
+  background: var(--ok-copied-bg);
+  color: var(--ok-text);
 }
 
 /* Toast-Benachrichtigung beim Kopieren */
@@ -453,11 +538,11 @@ button.primary:hover:not(:disabled) {
   right: 20px;
   bottom: 20px;
   z-index: 9999;
-  background: rgba(20, 40, 28, 0.96);
-  border: 1px solid #22c55e;
-  color: #dcfce7;
+  background: var(--ok-toast-bg);
+  border: 1px solid var(--ok-border);
+  color: var(--ok-toast-text);
   padding: 10px 14px;
-  border-radius: 7px;
+  border-radius: var(--radius-notice);
   font-size: 13px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
   opacity: 0;
@@ -474,9 +559,9 @@ button.primary:hover:not(:disabled) {
 }
 
 .copy-toast.is-error {
-  background: rgba(69, 16, 16, 0.96);
-  border-color: #ef4444;
-  color: #fecaca;
+  background: var(--err-toast-bg);
+  border-color: var(--err-border);
+  color: var(--err-stripe-light);
 }
 
 .note-cell {
@@ -497,8 +582,8 @@ button.primary:hover:not(:disabled) {
 }
 
 .subnet-card tbody tr.highlight-row {
-  background: rgba(211, 167, 42, 0.14);
-  outline: 2px solid #d3a72a;
+  background: var(--warn-highlight-bg);
+  outline: 2px solid var(--border-accent);
   outline-offset: -2px;
 }
 
@@ -518,7 +603,7 @@ button.primary:hover:not(:disabled) {
 
 .ip-tile {
   height: 24px;
-  border-radius: 3px;
+  border-radius: var(--radius-tile);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -533,13 +618,13 @@ button.primary:hover:not(:disabled) {
 
 .ip-tile:hover {
   transform: scale(1.12);
-  border-color: #ffffff;
+  border-color: var(--text-bright);
   z-index: 2;
 }
 
 .tile-belegt {
-  background: #16a34a;
-  color: #ffffff;
+  background: var(--ok-tile-bg);
+  color: var(--text-bright);
   font-weight: 600;
 }
 
@@ -547,23 +632,23 @@ button.primary:hover:not(:disabled) {
 .tile-nicht_erreichbar {
   background: repeating-linear-gradient(
     -45deg,
-    #ffffff 0px,
-    #ffffff 4px,
-    #dc2626 4px,
-    #dc2626 8px
+    var(--text-bright) 0px,
+    var(--text-bright) 4px,
+    var(--err-stripe-solid) 4px,
+    var(--err-stripe-solid) 8px
   );
-  color: #7f1d1d;
-  border-color: #dc2626;
+  color: var(--err-tile-text);
+  border-color: var(--err-stripe-solid);
   font-weight: 700;
   text-shadow:
-    0 0 2px #ffffff,
-    0 0 4px #ffffff;
+    0 0 2px var(--text-bright),
+    0 0 4px var(--text-bright);
 }
 
 .tile-frei {
-  background: #242629;
-  color: #9ca3af;
-  border-color: #32353a;
+  background: var(--bg-tile-free);
+  color: var(--text-muted);
+  border-color: var(--free-tile-border);
 }
 
 /* Login-Ansicht */
@@ -576,9 +661,9 @@ button.primary:hover:not(:disabled) {
 }
 
 .login-card {
-  background: #1b1b1b;
-  border: 1px solid #2e2e2e;
-  border-radius: 10px;
+  background: var(--bg-login);
+  border: 1px solid var(--border-login);
+  border-radius: var(--radius-card);
   padding: 28px;
   width: 100%;
   max-width: 360px;
@@ -588,7 +673,7 @@ button.primary:hover:not(:disabled) {
   display: block;
   font-size: 13px;
   margin-bottom: 6px;
-  color: #cbd5e1;
+  color: var(--text-label);
 }
 
 .login-card input {
@@ -603,11 +688,11 @@ button.primary:hover:not(:disabled) {
 }
 
 .error {
-  background: rgba(239, 68, 68, 0.18);
-  border: 1px solid #ef4444;
-  color: #fca5a5;
+  background: var(--err-bg);
+  border: 1px solid var(--err-border);
+  color: var(--err-text);
   padding: 9px 11px;
-  border-radius: 6px;
+  border-radius: var(--radius-chip);
   font-size: 13px;
   margin-bottom: 14px;
 }
@@ -615,21 +700,21 @@ button.primary:hover:not(:disabled) {
 /* Select & Freigabe-Button */
 select {
   padding: 7px 10px;
-  border-radius: 5px;
-  border: 1px solid #444;
-  background: #141414;
-  color: #fff;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-input);
+  background: var(--bg-input);
+  color: var(--text-bright);
   font-size: 13px;
 }
 
 button.release {
-  background: #7b1010;
-  border-color: #d3a72a;
+  background: var(--bg-primary);
+  border-color: var(--border-accent);
   font-weight: 600;
 }
 
 button.release:hover:not(:disabled) {
-  background: #961414;
+  background: var(--bg-primary-hover);
 }
 
 .ip-table {
@@ -640,36 +725,36 @@ button.release:hover:not(:disabled) {
 .ip-table th,
 .ip-table td {
   padding: 8px 10px;
-  border-bottom: 1px solid #2a2a2a;
+  border-bottom: 1px solid var(--border-table-row);
   text-align: left;
   font-size: 13px;
   vertical-align: middle;
 }
 
 .ip-table th {
-  background: #202020;
-  color: #cbd5e1;
+  background: var(--bg-table-head);
+  color: var(--text-label);
   font-weight: 600;
 }
 
 .ip-table tr.row-belegt {
-  background: rgba(34, 197, 94, 0.05);
+  background: var(--ok-row-bg);
 }
 
 .ip-table tr.row-nicht_erreichbar {
   background: repeating-linear-gradient(
     -45deg,
-    rgba(255, 255, 255, 0.92) 0px,
-    rgba(255, 255, 255, 0.92) 6px,
-    rgba(220, 38, 38, 0.24) 6px,
-    rgba(220, 38, 38, 0.24) 12px
+    var(--err-row-stripe-white) 0px,
+    var(--err-row-stripe-white) 6px,
+    var(--err-row-stripe-red) 6px,
+    var(--err-row-stripe-red) 12px
   );
   color: #111827;
 }
 
 .ip-table tr.row-focus {
-  outline: 2px solid #d3a72a;
-  background: rgba(211, 167, 42, 0.14);
+  outline: 2px solid var(--border-accent);
+  background: var(--warn-highlight-bg);
 }
 
 .ip-edit-form {
@@ -691,10 +776,10 @@ button.release:hover:not(:disabled) {
 dialog.app-modal,
 dialog.dns-modal,
 dialog.ip-dialog {
-  background: #1a1a1a;
-  color: #eee;
-  border: 1px solid #3f435c;
-  border-radius: 10px;
+  background: var(--bg-card);
+  color: var(--text-main);
+  border: 1px solid var(--border-modal);
+  border-radius: var(--radius-card);
   padding: 18px 20px;
   width: min(100% - 32px, 460px);
   max-width: 460px;
@@ -710,8 +795,8 @@ dialog.app-modal[open],
 dialog.dns-modal[open],
 dialog.ip-dialog[open] {
   display: block;
-  background: #1a1a1a;
-  color: #eee;
+  background: var(--bg-card);
+  color: var(--text-main);
 }
 
 dialog.app-modal::backdrop,
@@ -732,7 +817,7 @@ dialog .modal-field label {
   display: block;
   width: 100%;
   font-size: 12px;
-  color: #cbd5e1;
+  color: var(--text-label);
   margin: 0;
 }
 
@@ -768,10 +853,10 @@ dialog .dns-check-item {
   width: 100%;
   box-sizing: border-box;
   padding: 7px 10px;
-  border-radius: 6px;
-  background: #141414;
-  border: 1px solid #2b2f42;
-  color: #eee;
+  border-radius: var(--radius-chip);
+  background: var(--bg-input);
+  border: 1px solid var(--border-divider);
+  color: var(--text-main);
   font-size: 13px;
   cursor: pointer;
 }
@@ -805,7 +890,7 @@ dialog .modal-actions {
 }
 
 .ip-info-trigger:hover {
-  color: #f3f4f6;
+  color: var(--text-soft);
 }
 
 .ip-info-grid {
@@ -817,7 +902,7 @@ dialog .modal-actions {
 }
 
 .ip-info-grid dt {
-  color: #9ca3af;
+  color: var(--text-muted);
   font-weight: 600;
 }
 
@@ -836,7 +921,7 @@ dialog .modal-actions {
 }
 
 .highlight-row {
-  outline: 2px solid #d3a72a;
+  outline: 2px solid var(--border-accent);
   outline-offset: -2px;
 }
 
@@ -885,11 +970,11 @@ dialog .modal-actions {
 }
 
 .hint-manual {
-  color: #9aa0a6;
+  color: var(--text-manual);
   font-style: italic;
   font-size: 0.9em;
 }
 
 .hint-muted {
-  color: #7a8088;
+  color: var(--text-hint-muted);
 }
