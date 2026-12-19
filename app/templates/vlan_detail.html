@@ -162,14 +162,15 @@
             </div>
           </td>
           <td>
-            {% if item.pve_other_ips_targets %}
-              <span class="badge" title="{{ item.pve_other_ips_details or item.pve_other_ips }}">
-                Ja: {{ item.pve_other_ips_targets }}
-              </span>
-            {% elif item.pve_other_ips %}
-              <span class="badge" title="{{ item.pve_other_ips }}">
-                Ja: {{ item.pve_other_ips }}
-              </span>
+            {% if item.pve_other_ips_entries %}
+              <button
+                type="button"
+                class="ip-info-trigger js-other-ips-btn"
+                data-ip="{{ item.ip }}"
+                data-guest-name="{{ item.pve_guest_name or '' }}"
+                data-vmid="{{ item.pve_vmid or '' }}"
+                data-entries='{{ item.pve_other_ips_entries | tojson }}'
+              >Ja</button>
             {% else %}
               <span class="hint-muted">Nein</span>
             {% endif %}
@@ -269,6 +270,21 @@
     </table>
   </section>
 
+  <!-- Detail-Modal für weitere IPs und verlinkte Zielbereiche -->
+  <dialog id="otherIpsModal" class="ip-dialog">
+    <div class="subnet-header modal-header-compact">
+      <strong id="otherIpsTitle" class="modal-title">Weitere IPs / Bereiche</strong>
+      <button type="button" id="closeOtherIpsTop">✕</button>
+    </div>
+
+    <div id="otherIpsSubtitle" class="sub" style="margin-bottom: 10px;"></div>
+    <dl id="otherIpsList" class="ip-info-grid"></dl>
+
+    <div class="modal-actions">
+      <button type="button" id="closeOtherIpsBtn" class="primary">Schließen</button>
+    </div>
+  </dialog>
+
   <!-- Detail-Modal für alle hinterlegten Host- und Verkabelungsdaten -->
   <dialog id="ipInfoModal" class="ip-dialog">
     <div class="subnet-header modal-header-compact">
@@ -355,6 +371,66 @@
           document.documentElement.removeAttribute("data-theme");
         }
       });
+
+      // Modal für weitere IPs und verlinkte Bereiche
+      const otherIpsModal = document.getElementById("otherIpsModal");
+      const otherIpsTitle = document.getElementById("otherIpsTitle");
+      const otherIpsSubtitle = document.getElementById("otherIpsSubtitle");
+      const otherIpsList = document.getElementById("otherIpsList");
+      const closeOtherIpsTop = document.getElementById("closeOtherIpsTop");
+      const closeOtherIpsBtn = document.getElementById("closeOtherIpsBtn");
+
+      document.querySelectorAll(".js-other-ips-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const d = btn.dataset;
+          otherIpsTitle.textContent = d.ip ? `Weitere IPs: ${d.ip}` : "Weitere IPs / Bereiche";
+          const guestMeta = [d.guestName, d.vmid ? `ID ${d.vmid}` : ""].filter(Boolean).join(" / ");
+          otherIpsSubtitle.textContent = guestMeta ? `Gast: ${guestMeta}` : "";
+          otherIpsList.innerHTML = "";
+
+          let entries = [];
+          try {
+            entries = JSON.parse(d.entries || "[]");
+          } catch (_) {
+            entries = [];
+          }
+
+          entries.forEach((entry) => {
+            const ip = (entry.ip || "").trim();
+            const label = (entry.label || entry.cidr || "Unbekannter Bereich").trim();
+            const rowId = entry.vlan_row_id;
+
+            const dt = document.createElement("dt");
+            dt.textContent = ip || "-";
+
+            const dd = document.createElement("dd");
+            if (rowId) {
+              const link = document.createElement("a");
+              link.href = `/vlan/${rowId}?focus_ip=${encodeURIComponent(ip)}#ip-${ip.replace(/\./g, "-")}`;
+              link.textContent = label;
+              link.className = "btn-link";
+              dd.appendChild(link);
+            } else {
+              dd.textContent = label;
+            }
+
+            otherIpsList.appendChild(dt);
+            otherIpsList.appendChild(dd);
+          });
+
+          if (otherIpsModal && typeof otherIpsModal.showModal === "function") {
+            otherIpsModal.showModal();
+          }
+        });
+      });
+
+      if (closeOtherIpsTop && otherIpsModal) closeOtherIpsTop.addEventListener("click", () => otherIpsModal.close());
+      if (closeOtherIpsBtn && otherIpsModal) closeOtherIpsBtn.addEventListener("click", () => otherIpsModal.close());
+      if (otherIpsModal) {
+        otherIpsModal.addEventListener("click", (ev) => {
+          if (ev.target === otherIpsModal) otherIpsModal.close();
+        });
+      }
 
       // Host-Info-Dialog befüllen und öffnen
       const infoModal = document.getElementById("ipInfoModal");

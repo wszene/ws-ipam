@@ -460,12 +460,12 @@ def sync_all_pve_clusters() -> str:
 
 def _load_vlan_networks(
     conn: sqlite3.Connection,
-) -> list[tuple[ipaddress._BaseNetwork, str]]:
-    """Lädt alle VLANs/Bereiche als (Netzwerk, Label) sortiert nach Prefixlänge."""
+) -> list[tuple[ipaddress._BaseNetwork, int, str, str]]:
+    """Lädt alle VLANs/Bereiche als (Netzwerk, row_id, Label, CIDR) sortiert nach Prefixlänge."""
     rows = conn.execute(
         "SELECT id, name, vlan_id, cidr FROM vlans ORDER BY id ASC"
     ).fetchall()
-    nets: list[tuple[ipaddress._BaseNetwork, str]] = []
+    nets: list[tuple[ipaddress._BaseNetwork, int, str, str]] = []
     for r in rows:
         cidr_raw = str(r["cidr"] or "").strip()
         if not cidr_raw:
@@ -490,6 +490,7 @@ def _load_vlan_networks(
         except ValueError:
             continue
 
+        row_id = int(r["id"])
         vlan_tag = r["vlan_id"]
         name = str(r["name"] or "").strip()
         if vlan_tag and name:
@@ -500,21 +501,21 @@ def _load_vlan_networks(
             label = name
         else:
             label = str(net)
-        nets.append((net, label))
+        nets.append((net, row_id, label, cidr_raw))
 
     nets.sort(key=lambda entry: entry[0].prefixlen, reverse=True)
     return nets
 
 
-def _match_ip_to_vlan_label(
+def _match_ip_to_vlan(
     ip_obj: ipaddress._BaseAddress,
-    vlan_nets: list[tuple[ipaddress._BaseNetwork, str]],
-) -> str:
+    vlan_nets: list[tuple[ipaddress._BaseNetwork, int, str, str]],
+) -> tuple[int | None, str, str]:
     """Sucht das passendste VLAN/Netzwerk für eine IP-Adresse."""
-    for net, label in vlan_nets:
+    for net, row_id, label, cidr_raw in vlan_nets:
         if ip_obj.version == net.version and ip_obj in net:
-            return label
-    return ""
+            return row_id, label, cidr_raw
+    return None, "", ""
 
 
 def attach_pve_metadata(
@@ -640,18 +641,30 @@ def attach_pve_metadata(
 
         other_targets: list[str] = []
         other_details: list[str] = []
+        other_entries: list[dict[str, Any]] = []
         for oip in other_ips:
             try:
                 oip_obj = ipaddress.ip_address(oip)
             except ValueError:
                 other_details.append(oip)
+                other_entries.append(
+                    {"ip": oip, "label": "", "vlan_row_id": None, "cidr": ""}
+                )
                 continue
 
-            matched_label = _match_ip_to_vlan_label(oip_obj, vlan_nets)
+            row_id, matched_label, matched_cidr = _match_ip_to_vlan(oip_obj, vlan_nets)
             if matched_label:
                 if matched_label not in other_targets:
                     other_targets.append(matched_label)
                 other_details.append(f"{oip} ({matched_label})")
+                other_entries.append(
+                    {
+                        "ip": oip,
+                        "label": matched_label,
+                        "vlan_row_id": row_id,
+                        "cidr": matched_cidr,
+                    }
+                )
             else:
                 cidr_fallback = (
                     f"{oip_obj}/32" if oip_obj.version == 4 else f"{oip_obj}/128"
@@ -659,6 +672,14 @@ def attach_pve_metadata(
                 if cidr_fallback not in other_targets:
                     other_targets.append(cidr_fallback)
                 other_details.append(f"{oip} ({cidr_fallback})")
+                other_entries.append(
+                    {
+                        "ip": oip,
+                        "label": cidr_fallback,
+                        "vlan_row_id": None,
+                        "cidr": cidr_fallback,
+                    }
+                )
 
         item["pve_guest_type"] = match["guest_type"] or ""
         item["pve_guest_name"] = match["guest_name"] or ""
@@ -669,3 +690,4 @@ def attach_pve_metadata(
         item["pve_other_ips"] = ", ".join(other_ips)
         item["pve_other_ips_targets"] = ", ".join(other_targets)
         item["pve_other_ips_details"] = ", ".join(other_details)
+        item["pve_other_ips_entries"] = other_entries
