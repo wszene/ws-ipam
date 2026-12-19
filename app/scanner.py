@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from html import unescape
 import ipaddress
 import os
 import random
@@ -21,6 +22,20 @@ PING_CONCURRENCY = int(os.getenv("PING_CONCURRENCY", "64"))
 MAX_FAIL_COUNT = int(os.getenv("MAX_FAIL_COUNT", "5"))
 MAX_TARGET_HOSTS = 4096
 MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", re.IGNORECASE)
+
+_IGNORED_IFACE_PREFIXES = (
+    "docker0",
+    "br-",
+    "veth",
+    "lo",
+    "virbr",
+    "tap",
+    "fwbr",
+    "fwpr",
+    "fwln",
+)
+_SECRET_LINE_RE = re.compile(r"(?i)\b(pass(wort|word)?|secret|token|api[-_]?key|pwd)\b")
+_SOURCE_RANK = {"agent": 3, "lxc_status": 2, "config": 1}
 
 
 def parse_dns_list(raw: str | None) -> list[str]:
@@ -114,12 +129,193 @@ def _update_vlan_last_scan(vlan_id: int, iso_timestamp: str) -> None:
         conn.close()
 
 
+def _normalize_mac(value: str | None) -> str:
+    cleaned = (value or "").strip().lower()
+    return cleaned if MAC_RE.match(cleaned) else ""
+
+
+def _sanitize_pve_note(raw_notes: str | None, max_len: int = 240) -> str:
+    """Bereinigt PVE-HTML-Notizen zu kurzem Klartext ohne Credentials."""
+    if not raw_notes:
+        return ""
+    text = re.sub(r"<[^>]+>", " ", raw_notes)
+    text = unescape(text)
+    lines: list[str] = []
+    for line in text.splitlines():
+        cleaned = " ".join(line.split()).strip()
+        if not cleaned or _SECRET_LINE_RE.search(cleaned):
+            continue
+        lines.append(cleaned)
+    joined = " | ".join(lines)
+    if len(joined) > max_len:
+        joined = joined[: max_len - 1].rstrip() + "…"
+    return joined
+
+
+def _get_vlan_pve_config(conn: Any, vlan_id: int) -> tuple[bool, int | None, str]:
+    """Liest pve_enabled, pve_cluster_id und cidr sicher (auch bei älterem Schema)."""
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(vlans)").fetchall()}
+    has_enabled = "pve_enabled" in cols
+    has_cluster = "pve_cluster_id" in cols
+    select_cols = ["cidr"]
+    if has_enabled:
+        select_cols.append("pve_enabled")
+    if has_cluster:
+        select_cols.append("pve_cluster_id")
+
+    row = conn.execute(
+        f"SELECT {', '.join(select_cols)} FROM vlans WHERE id = ?",
+        (vlan_id,),
+    ).fetchone()
+    if not row:
+        return False, None, ""
+    enabled = bool(row["pve_enabled"]) if has_enabled else False
+    cluster_id = row["pve_cluster_id"] if has_cluster else None
+    cidr = row["cidr"] or ""
+    return enabled, cluster_id, cidr
+
+
+def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
+    """Ergänzt leere MAC-Adressen und Notizen aus dem PVE-Cache für ein VLAN."""
+    conn = get_connection()
+    try:
+        tables = {
+            row["name"]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        if not {"pve_clusters", "pve_guests", "pve_guest_interfaces"}.issubset(tables):
+            return 0
+
+        enabled, cluster_id, db_cidr = _get_vlan_pve_config(conn, vlan_id)
+        if not enabled:
+            return 0
+
+        cidr_str = (cidr_or_range or db_cidr or "").strip()
+        network = None
+        if cidr_str and "/" in cidr_str:
+            try:
+                network = ipaddress.ip_network(cidr_str, strict=False)
+            except ValueError:
+                network = None
+
+        where_sql = "c.enabled = 1"
+        params: list[Any] = []
+        if cluster_id is not None:
+            where_sql += " AND c.id = ?"
+            params.append(cluster_id)
+
+        rows = conn.execute(
+            f"""
+            SELECT
+                g.vmid,
+                g.guest_type,
+                g.name AS guest_name,
+                g.node,
+                g.tags,
+                g.notes,
+                i.interface_name,
+                i.mac_address,
+                i.ip_address,
+                i.source
+            FROM pve_guest_interfaces i
+            JOIN pve_guests g ON g.id = i.guest_id
+            JOIN pve_clusters c ON c.id = g.cluster_id
+            WHERE {where_sql}
+            """,
+            params,
+        ).fetchall()
+
+        if not rows:
+            return 0
+
+        by_ip: dict[str, Any] = {}
+        by_mac: dict[str, Any] = {}
+
+        for r in rows:
+            iface = (r["interface_name"] or "").strip().lower()
+            if iface.startswith(_IGNORED_IFACE_PREFIXES):
+                continue
+
+            ip_str = (r["ip_address"] or "").strip()
+            mac_str = _normalize_mac(r["mac_address"])
+            rank = _SOURCE_RANK.get((r["source"] or "").lower(), 0)
+
+            valid_ip = ""
+            if ip_str:
+                try:
+                    ip_obj = ipaddress.ip_address(ip_str)
+                    if network is None or ip_obj in network:
+                        valid_ip = str(ip_obj)
+                except ValueError:
+                    valid_ip = ""
+
+            if valid_ip and (
+                valid_ip not in by_ip
+                or rank
+                >= _SOURCE_RANK.get((by_ip[valid_ip]["source"] or "").lower(), 0)
+            ):
+                by_ip[valid_ip] = r
+
+            if mac_str and (
+                mac_str not in by_mac
+                or rank
+                >= _SOURCE_RANK.get((by_mac[mac_str]["source"] or "").lower(), 0)
+            ):
+                by_mac[mac_str] = r
+
+        ip_rows = conn.execute(
+            "SELECT id, ip, mac_address, note FROM ips WHERE vlan_id = ?",
+            (vlan_id,),
+        ).fetchall()
+
+        updated = 0
+        for ip_row in ip_rows:
+            ip_str = (ip_row["ip"] or "").strip()
+            cur_mac = _normalize_mac(ip_row["mac_address"])
+            cur_note = (ip_row["note"] or "").strip()
+
+            match = by_ip.get(ip_str) or (by_mac.get(cur_mac) if cur_mac else None)
+            if not match:
+                continue
+
+            new_mac = cur_mac or _normalize_mac(match["mac_address"])
+            new_note = cur_note
+            if not new_note:
+                guest_type = (match["guest_type"] or "guest").upper()
+                summary = (
+                    f"PVE {guest_type} {match['vmid']} "
+                    f"({match['guest_name']}) @ {match['node']}"
+                )
+                if match["tags"]:
+                    summary += f" [{match['tags']}]"
+                cleaned_notes = _sanitize_pve_note(match["notes"])
+                new_note = f"{summary} – {cleaned_notes}" if cleaned_notes else summary
+
+            if (
+                new_mac != (ip_row["mac_address"] or "").strip().lower()
+                or new_note != cur_note
+            ):
+                conn.execute(
+                    "UPDATE ips SET mac_address = ?, note = ? WHERE id = ?",
+                    (new_mac, new_note, ip_row["id"]),
+                )
+                updated += 1
+
+        if updated:
+            conn.commit()
+        return updated
+    finally:
+        conn.close()
+
+
 def parse_target_ips(target_spec: str) -> tuple[str, list[str]]:
     """
-    Akzeptiert entweder:
+        Akzeptiert entweder:
     - CIDR-Netz: z. B. '192.168.50.0/24'
     - IP-Bereich: z. B. '192.168.5.10-192.168.5.30' oder '192.168.5.10 - 192.168.5.30'
-    Gibt (normalisierte_bezeichnung, liste_von_ip_strings) zurück.
+        Gibt (normalisierte_bezeichnung, liste_von_ip_strings) zurück.
     """
     cleaned = target_spec.strip()
     if not cleaned:
@@ -342,7 +538,7 @@ async def _ping_one(ip_str: str, sem: asyncio.Semaphore) -> tuple[str, bool]:
 
 
 async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) -> None:
-    """Scant alle IPs eines VLANs per ICMP, ergänzt PTR/MAC und aktualisiert Status & Zähler."""
+    """Scant alle IPs eines VLANs per ICMP, ergänzt PTR/MAC/PVE und aktualisiert Status & Zähler."""
     conn = get_connection()
     try:
         vlan = conn.execute(
@@ -368,8 +564,10 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
     finally:
         conn.close()
 
+    now_iso = datetime.now(timezone.utc).isoformat()
     if not rows:
-        _update_vlan_last_scan(vlan["id"], datetime.now(timezone.utc).isoformat())
+        await asyncio.to_thread(apply_pve_enrichment, vlan["id"], vlan["cidr"])
+        _update_vlan_last_scan(vlan["id"], now_iso)
         return
 
     sem = asyncio.Semaphore(PING_CONCURRENCY)
@@ -382,7 +580,6 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
         vlan["dns_servers"], default_dns_servers=default_dns_servers
     )
     active_max_fail_count = get_max_fail_count()
-    now_iso = datetime.now(timezone.utc).isoformat()
 
     for row in rows:
         ip_str = row["ip"]
@@ -434,6 +631,7 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
         finally:
             conn.close()
 
+    await asyncio.to_thread(apply_pve_enrichment, vlan["id"], vlan["cidr"])
     _update_vlan_last_scan(vlan["id"], now_iso)
 
 
