@@ -34,7 +34,9 @@ _IGNORED_IFACE_PREFIXES = (
     "fwpr",
     "fwln",
 )
-_SECRET_LINE_RE = re.compile(r"(?i)\b(pass(wort|word)?|secret|token|api[-_]?key|pwd)\b")
+_SECRET_VALUE_RE = re.compile(
+    r"(?i)\b(pass(wort|word)?|secret|token|api[-_]?key|pwd)\b|-\s*D-load|\S+@\S+\s*-\s*\S+"
+)
 _SOURCE_RANK = {"agent": 3, "lxc_status": 2, "config": 1}
 
 
@@ -134,22 +136,28 @@ def _normalize_mac(value: str | None) -> str:
     return cleaned if MAC_RE.match(cleaned) else ""
 
 
-def _sanitize_pve_note(raw_notes: str | None, max_len: int = 240) -> str:
-    """Bereinigt PVE-HTML-Notizen zu kurzem Klartext ohne Credentials."""
+def _sanitize_pve_note(raw_notes: str | None, max_len: int = 90) -> str:
+    """Extrahiert nur einen kurzen Titel/Hinweis aus PVE-Notizen (ohne Credentials)."""
     if not raw_notes:
         return ""
-    text = re.sub(r"<[^>]+>", " ", raw_notes)
-    text = unescape(text)
-    lines: list[str] = []
-    for line in text.splitlines():
-        cleaned = " ".join(line.split()).strip()
-        if not cleaned or _SECRET_LINE_RE.search(cleaned):
+    headings = re.findall(r"<h[1-3][^>]*>(.*?)</h[1-3]>", raw_notes, flags=re.I | re.S)
+    candidates = headings if headings else [raw_notes]
+
+    cleaned_items: list[str] = []
+    for item in candidates:
+        txt = unescape(re.sub(r"<[^>]+>", " ", item))
+        txt = " ".join(txt.split()).strip()
+        if not txt or _SECRET_VALUE_RE.search(txt):
             continue
-        lines.append(cleaned)
-    joined = " | ".join(lines)
-    if len(joined) > max_len:
-        joined = joined[: max_len - 1].rstrip() + "…"
-    return joined
+        if txt not in cleaned_items:
+            cleaned_items.append(txt)
+
+    if not cleaned_items:
+        return ""
+    summary = " / ".join(cleaned_items[:2])
+    if len(summary) > max_len:
+        summary = summary[: max_len - 1].rstrip() + "…"
+    return summary
 
 
 def _get_vlan_pve_config(conn: Any, vlan_id: int) -> tuple[bool, int | None, str]:
@@ -273,7 +281,8 @@ def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
         updated = 0
         for ip_row in ip_rows:
             ip_str = (ip_row["ip"] or "").strip()
-            cur_mac = _normalize_mac(ip_row["mac_address"])
+            raw_cur_mac = (ip_row["mac_address"] or "").strip().lower()
+            cur_mac = _normalize_mac(raw_cur_mac)
             cur_note = (ip_row["note"] or "").strip()
 
             match = by_ip.get(ip_str) or (by_mac.get(cur_mac) if cur_mac else None)
@@ -281,22 +290,27 @@ def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
                 continue
 
             new_mac = cur_mac or _normalize_mac(match["mac_address"])
-            new_note = cur_note
-            if not new_note:
-                guest_type = (match["guest_type"] or "guest").upper()
-                summary = (
-                    f"PVE {guest_type} {match['vmid']} "
-                    f"({match['guest_name']}) @ {match['node']}"
-                )
-                if match["tags"]:
-                    summary += f" [{match['tags']}]"
-                cleaned_notes = _sanitize_pve_note(match["notes"])
-                new_note = f"{summary} – {cleaned_notes}" if cleaned_notes else summary
 
-            if (
-                new_mac != (ip_row["mac_address"] or "").strip().lower()
-                or new_note != cur_note
-            ):
+            guest_type = (match["guest_type"] or "guest").upper()
+            pve_note = (
+                f"PVE {guest_type} {match['vmid']} "
+                f"({match['guest_name']}) @ {match['node']}"
+            )
+            if match["tags"]:
+                pve_note += f" [{match['tags']}]"
+            short_title = _sanitize_pve_note(match["notes"])
+            if short_title:
+                pve_note = f"{pve_note} – {short_title}"
+
+            is_auto_pve_note = cur_note.startswith(
+                ("PVE LXC ", "PVE QEMU ", "PVE GUEST ")
+            )
+            if not cur_note or is_auto_pve_note:
+                new_note = pve_note
+            else:
+                new_note = cur_note
+
+            if new_mac != raw_cur_mac or new_note != cur_note:
                 conn.execute(
                     "UPDATE ips SET mac_address = ?, note = ? WHERE id = ?",
                     (new_mac, new_note, ip_row["id"]),
