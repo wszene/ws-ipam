@@ -13,7 +13,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/style.css?v=20261218e" />
+  <link rel="stylesheet" href="/static/style.css?v=20261219a" />
 </head>
 <body>
   <!-- Kopfbereich: mittig Titel (H1) + Subtitle (P), rechts Aktionen -->
@@ -46,6 +46,7 @@
     <div class="legend">
       <span class="badge status-belegt"><span class="swatch"></span>Belegt</span>
       <span class="badge status-nicht_erreichbar"><span class="swatch"></span>Nicht erreichbar</span>
+      <span class="badge status-reserviert"><span class="swatch"></span>Reserviert</span>
       <span class="badge status-frei"><span class="swatch"></span>Frei</span>
     </div>
   </div>
@@ -280,6 +281,7 @@
         <div class="subnet-actions">
           <span class="badge status-belegt"><span class="swatch"></span>{{ v.belegt_count }} Belegt</span>
           <span class="badge status-nicht_erreichbar"><span class="swatch"></span>{{ v.nicht_erreichbar_count }} Nicht erreichbar</span>
+          <span class="badge status-reserviert"><span class="swatch"></span>{{ v.reserviert_count or 0 }} Reserviert</span>
           <span class="badge status-frei"><span class="swatch"></span>{{ v.frei_count }} Frei</span>
           <a href="/vlan/{{ v.id }}" class="btn-link">Details</a>
           <button
@@ -314,7 +316,7 @@
         <a
           href="/vlan/{{ v.id }}?focus_ip={{ item.ip }}#ip-{{ item.ip | replace('.', '-') }}"
           class="ip-tile tile-{{ item.status }}"
-          title="{{ item.ip }} ({{ item.status }}{% if item.effective_dns %} - {{ item.effective_dns }}{% endif %}{% if item.mac_address %} - {{ item.mac_address }}{% endif %})"
+          title="{{ item.ip }} ({{ item.status }}{% if item.note %} - {{ item.note }}{% endif %}{% if item.effective_dns %} - {{ item.effective_dns }}{% endif %}{% if item.mac_address %} - {{ item.mac_address }}{% endif %})"
         >{{ item.last_octet }}</a>
         {% endfor %}
       </div>

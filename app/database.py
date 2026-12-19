@@ -82,6 +82,7 @@ def init_db() -> None:
             dns_hostname TEXT NOT NULL DEFAULT '',
             custom_hostname TEXT NOT NULL DEFAULT '',
             note TEXT NOT NULL DEFAULT '',
+            reservation_note INTEGER NOT NULL DEFAULT 0,
             patch_panel TEXT NOT NULL DEFAULT '',
             switch_port TEXT NOT NULL DEFAULT '',
             switch_name TEXT NOT NULL DEFAULT '',
@@ -96,6 +97,7 @@ def init_db() -> None:
     _ensure_column(conn, "ips", "mac_address", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "ips", "custom_hostname", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "ips", "note", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "ips", "reservation_note", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "ips", "patch_panel", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "ips", "switch_port", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "ips", "switch_name", "TEXT NOT NULL DEFAULT ''")

@@ -13,7 +13,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/style.css?v=20261218e" />
+  <link rel="stylesheet" href="/static/style.css?v=20261219a" />
 </head>
 <body>
   <!-- Kopfbereich: mittig Titel + Subtitle, rechts Navigation und Scan-Aktionen -->
@@ -44,6 +44,8 @@
           {% if vlan.vlan_id %}&middot; VLAN {{ vlan.vlan_id }}{% endif %}
           &middot; {{ vlan.cidr }}
           {% if effective_dns_servers %}&middot; DNS: {{ effective_dns_servers | join(", ") }}{% endif %}
+          {% if vlan.scan_interval_seconds %}&middot; Scan: alle {{ vlan.scan_interval_seconds }} s{% endif %}
+          {% if vlan.max_fail_count %}&middot; Max-Fehlversuche: {{ vlan.max_fail_count }}{% endif %}
         </span>
       </div>
     </div>
@@ -82,6 +84,7 @@
         <option value="" {% if not status_filter %}selected{% endif %}>Alle Status</option>
         <option value="belegt" {% if status_filter == "belegt" %}selected{% endif %}>Belegt</option>
         <option value="nicht_erreichbar" {% if status_filter == "nicht_erreichbar" %}selected{% endif %}>Nicht erreichbar</option>
+        <option value="reserviert" {% if status_filter == "reserviert" %}selected{% endif %}>Reserviert</option>
         <option value="frei" {% if status_filter == "frei" %}selected{% endif %}>Frei</option>
       </select>
       <select name="static">
@@ -180,7 +183,7 @@
             {% endif %}
           </td>
           <td class="col-status-cell">
-            <span class="badge status-{{ item.status }}">{{ item.status }}</span>
+            <span class="badge status-{{ item.status }}">{{ item.status | replace('_', ' ') }}</span>
           </td>
           <td class="col-static-cell">
             {% if item.is_static %}
@@ -252,12 +255,21 @@
                 data-switch-port="{{ item.switch_port or '' }}"
                 data-cable-label="{{ item.cable_label or '' }}"
               >Bearbeiten</button>
-              {% if item.status == "nicht_erreichbar" %}
+              {% if item.status == "frei" %}
+              <button
+                type="button"
+                class="js-reserve-ip-btn"
+                data-id="{{ item.id }}"
+                data-ip="{{ item.ip }}"
+              >Reservieren</button>
+              {% endif %}
+              {% if item.status in ("nicht_erreichbar", "reserviert") %}
               <form
                 method="post"
                 action="/ips/{{ item.id }}/release"
                 class="inline-form js-release-form"
                 data-ip="{{ item.ip }}"
+                data-status="{{ item.status }}"
               >
                 <button type="submit" class="release">Freigeben</button>
               </form>
@@ -273,6 +285,32 @@
       </tbody>
     </table>
   </section>
+
+  <!-- Pop-up zum Reservieren einer freien IP-Adresse -->
+  <dialog id="reserveIpModal" class="ip-dialog">
+    <div class="subnet-header modal-header-spaced">
+      <strong id="reserveIpTitle" class="modal-title">IP reservieren</strong>
+      <button type="button" id="closeReserveIpTop">✕</button>
+    </div>
+
+    <form id="reserveIpForm" method="post" action="">
+      <div class="modal-field">
+        <label for="reserveNote">Kommentar / Reservierungsgrund</label>
+        <textarea
+          id="reserveNote"
+          name="note"
+          rows="4"
+          required
+          placeholder="z. B. reserviert von Robert für Test-VM"
+        ></textarea>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="cancelReserveIpBtn">Abbrechen</button>
+        <button type="submit" class="primary">Reservieren</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Detail-Modal für weitere IPs und verlinkte Zielbereiche -->
   <dialog id="otherIpsModal" class="ip-dialog">
@@ -456,6 +494,36 @@
         const nextSearch = url.searchParams.toString();
         const cleanUrl = url.pathname + (nextSearch ? `?${nextSearch}` : "") + url.hash;
         window.history.replaceState({}, "", cleanUrl);
+      }
+
+      // Reservieren-Dialog für freie IPs befüllen und öffnen
+      const reserveModal = document.getElementById("reserveIpModal");
+      const reserveForm = document.getElementById("reserveIpForm");
+      const reserveTitle = document.getElementById("reserveIpTitle");
+      const reserveNote = document.getElementById("reserveNote");
+      const closeReserveTop = document.getElementById("closeReserveIpTop");
+      const cancelReserveBtn = document.getElementById("cancelReserveIpBtn");
+
+      document.querySelectorAll(".js-reserve-ip-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const d = btn.dataset;
+          const ipAddr = (d.ip || "").trim();
+          reserveForm.action = `/ips/${d.id}/reserve`;
+          reserveTitle.textContent = ipAddr ? `IP reservieren: ${ipAddr}` : "IP reservieren";
+          reserveNote.value = "";
+          if (reserveModal && typeof reserveModal.showModal === "function") {
+            reserveModal.showModal();
+            reserveNote.focus();
+          }
+        });
+      });
+
+      if (closeReserveTop && reserveModal) closeReserveTop.addEventListener("click", () => reserveModal.close());
+      if (cancelReserveBtn && reserveModal) cancelReserveBtn.addEventListener("click", () => reserveModal.close());
+      if (reserveModal) {
+        reserveModal.addEventListener("click", (ev) => {
+          if (ev.target === reserveModal) reserveModal.close();
+        });
       }
 
       // Modal für weitere IPs und verlinkte Bereiche
@@ -781,9 +849,14 @@
       document.querySelectorAll(".js-release-form").forEach((form) => {
         form.addEventListener("submit", (ev) => {
           const ipLabel = (form.dataset.ip || "").trim();
+          const statusLabel = (form.dataset.status || "").trim();
+          const actionHint =
+            statusLabel === "reserviert"
+              ? 'Reservierung aufheben und als "frei" markieren'
+              : 'freigeben und als "frei" markieren';
           const msg = ipLabel
-            ? `Soll die IP-Adresse ${ipLabel} wirklich freigegeben und als "frei" markiert werden?`
-            : 'Soll diese IP-Adresse wirklich freigegeben und als "frei" markiert werden?';
+            ? `Soll die IP-Adresse ${ipLabel} wirklich ${actionHint}?`
+            : `Soll diese IP-Adresse wirklich ${actionHint}?`;
           if (!window.confirm(msg)) {
             ev.preventDefault();
           }

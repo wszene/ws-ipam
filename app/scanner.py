@@ -413,13 +413,12 @@ def parse_target_ips(target_spec: str) -> tuple[str, list[str]]:
     Akzeptiert entweder:
     - CIDR-Netz: z. B. '192.168.50.0/24'
     - IP-Bereich: z. B. '192.168.5.10-192.168.5.30' oder '192.168.5.10 - 192.168.5.30'
-    Gibt (normalisierte_bezeichnung, liste_von_ip_strings) zurück.
+    Gibt (normalisierte_bezeichnung, listevon_ip_strings) zurück.
     """
     cleaned = target_spec.strip()
     if not cleaned:
         raise ValueError("Zielbereich oder CIDR darf nicht leer sein.")
 
-    # Fall 1: Expliziter IP-Bereich (Start-IP bis End-IP)
     if "-" in cleaned and "/" not in cleaned:
         parts = [p.strip() for p in cleaned.split("-", 1)]
         if len(parts) != 2:
@@ -441,7 +440,6 @@ def parse_target_ips(target_spec: str) -> tuple[str, list[str]]:
         ]
         return f"{start_ip}-{end_ip}", ips
 
-    # Fall 2: CIDR-Netzwerk
     network = ipaddress.ip_network(cleaned, strict=False)
     hosts = [str(ip) for ip in network.hosts()]
     if not hosts:
@@ -634,7 +632,7 @@ async def _ping_one(ip_str: str, sem: asyncio.Semaphore) -> tuple[str, bool]:
 
 
 async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) -> None:
-    """Scant alle IPs eines VLANs per ICMP, ergänzt PTR/MAC/PVE und nutzt den VLAN-Fail-Limit."""
+    """Scant alle IPs eines VLANs per ICMP, respektiert Reservierungen und VLAN-Limits."""
     global_max_fails = get_max_fail_count()
 
     conn = get_connection()
@@ -664,10 +662,25 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
 
     conn = get_connection()
     try:
+        ip_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(ips)").fetchall()
+        }
+        has_res_note = "reservation_note" in ip_cols
+        select_ip_cols = [
+            "id",
+            "ip",
+            "status",
+            "mac_address",
+            "dns_hostname",
+            "fail_count",
+            "last_seen",
+        ]
+        if has_res_note:
+            select_ip_cols.append("reservation_note")
         rows: list[dict[str, Any]] = [
             dict(r)
             for r in conn.execute(
-                "SELECT id, ip, status, mac_address, dns_hostname, fail_count, last_seen FROM ips WHERE vlan_id = ?",
+                f"SELECT {', '.join(select_ip_cols)} FROM ips WHERE vlan_id = ?",
                 (vlan_id,),
             ).fetchall()
         ]
@@ -701,11 +714,16 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
         detected_mac = arp_map.get(ip_str, "")
         mac_val = detected_mac or (row["mac_address"] or "")
         last_seen_val = now_iso if alive else row.get("last_seen")
+        was_reservation_note = (
+            bool(row.get("reservation_note")) if has_res_note else False
+        )
 
         if alive:
             new_status = "belegt"
             new_fail_count = 0
+            clear_reservation = was_reservation_note
         else:
+            clear_reservation = False
             prev_fails = int(row["fail_count"] or 0)
             if row["status"] == "belegt" or row["status"] == "nicht_erreichbar":
                 new_fail_count = prev_fails + 1
@@ -714,27 +732,50 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
                     if new_fail_count >= active_max_fail_count
                     else row["status"]
                 )
+            elif row["status"] == "reserviert":
+                # Reservierte IPs bleiben bei Ausfall reserviert und behalten Notiz
+                new_fail_count = 0
+                new_status = "reserviert"
             else:
                 new_fail_count = 0
                 new_status = "frei"
 
         conn = get_connection()
         try:
-            conn.execute(
-                """
-                UPDATE ips
-                SET status = ?, mac_address = ?, dns_hostname = ?, fail_count = ?, last_seen = ?
-                WHERE id = ?
-                """,
-                (
-                    new_status,
-                    mac_val,
-                    ptr_name,
-                    new_fail_count,
-                    last_seen_val,
-                    row["id"],
-                ),
-            )
+            if clear_reservation:
+                # Reservierungs-Kommentar leeren, damit danach PVE-Notiz greifen kann
+                conn.execute(
+                    """
+                    UPDATE ips
+                    SET status = ?, mac_address = ?, dns_hostname = ?, fail_count = ?, last_seen = ?,
+                        note = '', reservation_note = 0
+                    WHERE id = ?
+                    """,
+                    (
+                        new_status,
+                        mac_val,
+                        ptr_name,
+                        new_fail_count,
+                        last_seen_val,
+                        row["id"],
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE ips
+                    SET status = ?, mac_address = ?, dns_hostname = ?, fail_count = ?, last_seen = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        new_status,
+                        mac_val,
+                        ptr_name,
+                        new_fail_count,
+                        last_seen_val,
+                        row["id"],
+                    ),
+                )
             conn.commit()
         finally:
             conn.close()

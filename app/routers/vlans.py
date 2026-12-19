@@ -59,7 +59,6 @@ async def index(
             dict(r)
             for r in conn.execute("SELECT * FROM vlans ORDER BY vlan_id, id").fetchall()
         ]
-        # Spalten dynamisch prüfen, damit ältere SQLite-Stände nicht ausfallen
         ip_cols = {
             row["name"] for row in conn.execute("PRAGMA table_info(ips)").fetchall()
         }
@@ -75,6 +74,7 @@ async def index(
                 "dns_hostname",
                 "custom_hostname",
                 "note",
+                "reservation_note",
                 "fail_count",
             ]
             if col in ip_cols
@@ -89,7 +89,6 @@ async def index(
     finally:
         conn.close()
 
-    # IP-Einträge nach VLAN gruppieren und für die Kachelansicht aufbereiten
     ips_by_vlan: dict[int, list[dict[str, Any]]] = {}
     for item in ips_raw:
         vid = item["vlan_id"]
@@ -101,6 +100,7 @@ async def index(
             {
                 **item,
                 "is_static": int(item.get("is_static") or 0),
+                "reservation_note": int(item.get("reservation_note") or 0),
                 "mac_address": item.get("mac_address") or "",
                 "last_octet": last_octet,
                 "effective_dns": effective_dns,
@@ -146,6 +146,9 @@ async def index(
                 "belegt_count": sum(1 for x in v_ips if x["status"] == "belegt"),
                 "nicht_erreichbar_count": sum(
                     1 for x in v_ips if x["status"] == "nicht_erreichbar"
+                ),
+                "reserviert_count": sum(
+                    1 for x in v_ips if x["status"] == "reserviert"
                 ),
                 "frei_count": sum(1 for x in v_ips if x["status"] == "frei"),
             }
@@ -392,7 +395,7 @@ async def vlan_detail(
         sql = "SELECT * FROM ips WHERE vlan_id = ?"
         params: list[Any] = [vlan_id]
 
-        if status_filter in {"belegt", "nicht_erreichbar", "frei"}:
+        if status_filter in {"belegt", "nicht_erreichbar", "reserviert", "frei"}:
             sql += " AND status = ?"
             params.append(status_filter)
 
@@ -435,6 +438,7 @@ async def vlan_detail(
                 {
                     **item,
                     "is_static": int(item.get("is_static") or 0),
+                    "reservation_note": int(item.get("reservation_note") or 0),
                     "auto_dns": auto_dns,
                     "manual_dns": manual_dns,
                     "display_dns": auto_dns or manual_dns,
@@ -486,6 +490,61 @@ async def vlan_detail(
     )
 
 
+@router.post("/ips/{ip_id}/reserve")
+async def reserve_ip(
+    ip_id: int,
+    request: Request,
+    note: str = Form(...),
+) -> RedirectResponse:
+    """Reserviert eine freie IP mit Kommentar; bleibt bis zum ersten Scan-Treffer erhalten."""
+    redirect = require_auth(request)
+    if redirect:
+        return redirect
+
+    clean_note = note.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not clean_note:
+        raise HTTPException(
+            status_code=400,
+            detail="Für eine Reservierung ist ein Kommentar erforderlich.",
+        )
+
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, vlan_id, ip, status FROM ips WHERE id = ?", (ip_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="IP-Eintrag nicht gefunden.")
+        if row["status"] != "frei":
+            raise HTTPException(
+                status_code=400,
+                detail="Nur freie IP-Adressen können reserviert werden.",
+            )
+        conn.execute(
+            """
+            UPDATE ips
+            SET status = 'reserviert', note = ?, reservation_note = 1, fail_count = 0
+            WHERE id = ?
+            """,
+            (clean_note, ip_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    ip_str = str(row["ip"])
+    referer = request.headers.get("referer")
+    if referer and "/vlan/" in referer:
+        return RedirectResponse(
+            url=append_saved_params(referer, ip_str),
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+    return RedirectResponse(
+        url=f"/vlan/{row['vlan_id']}?focus_ip={ip_str}&saved=1&saved_ip={ip_str}#ip-{ip_str.replace('.', '-')}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
 @router.post("/ips/{ip_id}/update")
 async def update_ip_details(
     ip_id: int,
@@ -524,6 +583,7 @@ async def update_ip_details(
                 mac_address = ?,
                 custom_hostname = ?,
                 note = ?,
+                reservation_note = 0,
                 patch_panel = ?,
                 switch_port = ?,
                 switch_name = ?,
@@ -561,7 +621,7 @@ async def update_ip_details(
 
 @router.post("/ips/{ip_id}/release")
 async def release_ip(ip_id: int, request: Request) -> RedirectResponse:
-    """Setzt eine als 'nicht_erreichbar' markierte IP manuell wieder auf 'frei'."""
+    """Setzt eine als 'nicht_erreichbar' oder 'reserviert' markierte IP wieder auf 'frei'."""
     redirect = require_auth(request)
     if redirect:
         return redirect
@@ -569,14 +629,20 @@ async def release_ip(ip_id: int, request: Request) -> RedirectResponse:
     conn = get_connection()
     try:
         row = conn.execute(
-            "SELECT id, vlan_id, ip FROM ips WHERE id = ?", (ip_id,)
+            "SELECT id, vlan_id, ip, reservation_note FROM ips WHERE id = ?", (ip_id,)
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="IP-Eintrag nicht gefunden.")
-        conn.execute(
-            "UPDATE ips SET status = 'frei', fail_count = 0 WHERE id = ?",
-            (ip_id,),
-        )
+        if int(row["reservation_note"] or 0) == 1:
+            conn.execute(
+                "UPDATE ips SET status = 'frei', fail_count = 0, note = '', reservation_note = 0 WHERE id = ?",
+                (ip_id,),
+            )
+        else:
+            conn.execute(
+                "UPDATE ips SET status = 'frei', fail_count = 0, reservation_note = 0 WHERE id = ?",
+                (ip_id,),
+            )
         conn.commit()
     finally:
         conn.close()
