@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="/static/style.css?v=20261218e" />
 </head>
 <body>
-  <!-- Kopfbereich: mittig Titel (H1) + Subtitle (P), rechts Aktionen -->
+  <!-- Kopfbereich: mittig Titel + Subtitle, rechts Navigation und Aktionen -->
   <header class="topbar">
     <div class="topbar-brand">
       <h1 class="app-title"><a href="/">{{ app_title or "ws-ipam" }}</a></h1>
@@ -24,117 +24,194 @@
     </div>
 
     <div class="subnet-actions">
-      <a href="/settings" class="btn-link">Settings</a>
-      <button
-        type="button"
-        id="themeToggleBtn"
-        class="theme-toggle-btn"
-        aria-pressed="false"
-        title="Zwischen Standard-Dark-Theme und High-Contrast-Theme umschalten"
-      >Kontrast: Aus</button>
+      <button type="button" id="themeToggleBtn">Kontrast-Theme</button>
+      <button type="button" id="openAddVlanBtn" class="primary">Bereich hinzufügen</button>
       <form method="post" action="/scan-all" class="inline-form">
-        <button type="submit" class="btn-link">Alle Netze scannen</button>
+        <button type="submit" class="primary">Alle Netze scannen</button>
       </form>
+      <a href="/settings" class="btn-link">Settings</a>
       <form method="post" action="/logout" class="inline-form">
-        <button type="submit" class="primary">Logout</button>
+        <button type="submit">Logout</button>
       </form>
     </div>
   </header>
 
-  <!-- Zentrierte Status-Legende direkt unter dem Brand-Block -->
-  <div class="topbar-legend-row">
-    <div class="legend">
-      <span class="badge status-belegt"><span class="swatch"></span>Belegt</span>
-      <span class="badge status-nicht_erreichbar"><span class="swatch"></span>Nicht erreichbar</span>
-      <span class="badge status-frei"><span class="swatch"></span>Frei</span>
+  <main class="page-wrap">
+    <!-- Status- und Abschlussmeldung für Scans sowie Neuanlage -->
+    <div
+      id="scanNoticeBanner"
+      role="status"
+      aria-live="polite"
+      class="notice-success"
+      {% if not scanned and not added %}hidden{% endif %}
+    >
+      <span id="scanNoticeText">
+        {% if scanned == "all" %}
+          Scan für alle Netze abgeschlossen.
+        {% elif scanned == "vlan" and scanned_vlan %}
+          Scan für VLAN-Eintrag #{{ scanned_vlan }} abgeschlossen.
+        {% elif scanned %}
+          Scan abgeschlossen.
+        {% elif added %}
+          Neuer IP-/VLAN-Bereich wurde angelegt und gescannt.
+        {% endif %}
+      </span>
     </div>
-  </div>
 
-  <!-- Formular zum Anlegen eines neuen VLANs / IP-Bereichs -->
-  <form id="addAreaForm" method="post" action="/vlans/add" class="inline">
-    <div>
-      <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
-      <span class="sub">VLAN- &amp; IP-Übersicht</span>
+    <!-- Kurze Infozeile zum Hintergrund-Scanner -->
+    <div class="meta-bar sub">
+      <span>Hintergrund-Scan: {{ scan_interval_label or "alle 5 min" }}</span>
+      <span>&middot;</span>
+      <span>Bereiche: {{ vlans | length }}</span>
     </div>
-    <input type="text" name="name" placeholder="Name (z. B. 050-Clients)" required />
-    <input type="number" name="vlan_id" min="1" max="4094" placeholder="VLAN-ID (optional)" />
-    <input
-      type="text"
-      name="cidr"
-      placeholder="CIDR oder Bereich (z. B. 192.168.5.10-192.168.5.30)"
-      class="input-target"
-      required
-    />
 
-    {% if available_dns_servers %}
-    <button type="button" id="openDnsModalBtn">DNS wählen (0)</button>
-    <div id="selectedDnsHiddenInputs"></div>
-    {% endif %}
+    <!-- VLAN-/Subnetz-Karten -->
+    <section class="vlan-grid">
+      {% for v in vlans %}
+      <article class="subnet-card">
+        <div class="subnet-header">
+          <div>
+            <a href="/vlan/{{ v.id }}" class="subnet-title">{{ v.name }}</a>
+            <div class="sub">
+              {% if v.vlan_id %}VLAN {{ v.vlan_id }} &middot; {% endif %}
+              <code>{{ v.cidr }}</code>
+              {% if v.pve_enabled %}
+                &middot; PVE{% if v.pve_cluster_name %}: {{ v.pve_cluster_name }}{% endif %}
+              {% endif %}
+              <br />
+              Letzter Scan: {{ v.last_scan_display or "noch keiner" }}
+              {% if v.vlan_dns_list %}
+                &middot; DNS: {{ v.vlan_dns_list | join(", ") }}
+              {% endif %}
+            </div>
+          </div>
 
-    <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-label); cursor: pointer;">
-      <input type="checkbox" id="addPveEnabled" name="pve_enabled" value="1" />
-      PVE einbeziehen
-    </label>
+          <div class="subnet-actions">
+            <a href="/vlan/{{ v.id }}" class="btn-link">Details</a>
+            <form method="post" action="/scan/{{ v.id }}" class="inline-form">
+              <button type="submit">Scannen</button>
+            </form>
+            <button
+              type="button"
+              class="js-edit-vlan-btn"
+              data-id="{{ v.id }}"
+              data-name="{{ v.name }}"
+              data-vlan-id="{{ v.vlan_id or '' }}"
+              data-cidr="{{ v.cidr }}"
+              data-dns="{{ (v.vlan_dns_list or []) | join(', ') }}"
+              data-pve-enabled="{{ v.pve_enabled or 0 }}"
+              data-pve-cluster-id="{{ v.pve_cluster_id or '' }}"
+            >Bearbeiten</button>
+            <form
+              method="post"
+              action="/vlans/{{ v.id }}/delete"
+              class="inline-form js-delete-vlan-form"
+              data-name="{{ v.name }}"
+            >
+              <button type="submit" class="release">Löschen</button>
+            </form>
+          </div>
+        </div>
 
-    {% if pve_clusters %}
-    <select id="addPveCluster" name="pve_cluster_id" aria-label="PVE-Cluster">
-      <option value="">Alle aktiven PVE-Cluster</option>
-      {% for c in pve_clusters %}
-      <option value="{{ c.id }}">{{ c.name }}</option>
-      {% endfor %}
-    </select>
-    {% endif %}
+        <div class="stats-row">
+          <span class="badge status-belegt">Belegt: {{ v.belegt_count }}</span>
+          <span class="badge status-nicht_erreichbar">Nicht erreichbar: {{ v.nicht_erreichbar_count }}</span>
+          <span class="badge status-frei">Frei: {{ v.frei_count }}</span>
+          <span class="badge">Gesamt: {{ v.total_ips }}</span>
+        </div>
 
-    <button type="submit" id="addAreaSubmitBtn" class="primary">Bereich hinzufügen</button>
-  </form>
-
-  <!-- Rückmeldung beim Anlegen/Scannen sowie nach erfolgreichem Anlegen -->
-  <div
-    id="addAreaFeedbackBanner"
-    role="status"
-    aria-live="polite"
-    class="{% if added %}notice-success{% else %}notice-info{% endif %}"
-    {% if not added %}hidden{% endif %}
-  >
-    <span id="addAreaFeedbackText">
-      {% if added %}
-        Bereich wurde angelegt und erfolgreich gescannt.
+        {% if v.ips %}
+        <div class="ip-tiles">
+          {% for ip in v.ips %}
+          <a
+            href="/vlan/{{ v.id }}?focus_ip={{ ip.ip }}#ip-{{ ip.ip | replace('.', '-') }}"
+            class="ip-tile status-{{ ip.status }}"
+            title="{{ ip.ip }}{% if ip.effective_dns %} ({{ ip.effective_dns }}){% endif %} - {{ ip.status }}"
+          >
+            {{ ip.last_octet }}
+          </a>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="sub">Noch keine IP-Einträge vorhanden.</p>
+        {% endif %}
+      </article>
       {% else %}
-        Bereich wird angelegt und gescannt – bitte warten...
-      {% endif %}
-    </span>
-  </div>
-
-  <!-- Modal zur Mehrfachauswahl von DNS-Servern beim Anlegen -->
-  {% if available_dns_servers %}
-  <dialog id="dnsSelectModal" class="dns-modal">
-    <div class="subnet-header modal-header-compact">
-      <strong class="modal-title">DNS-Server auswählen</strong>
-      <button type="button" id="closeDnsModalTop">✕</button>
-    </div>
-    <div class="sub">Ohne Auswahl greifen die Standard-/Settings-DNS-Server.</div>
-
-    <div class="dns-check-list">
-      {% for srv in available_dns_servers %}
-      <label class="dns-check-item">
-        <input type="checkbox" class="js-dns-checkbox" value="{{ srv }}" />
-        <code>{{ srv }}</code>
-      </label>
+      <section class="subnet-card">
+        <p class="sub">Noch keine VLANs oder IP-Bereiche angelegt.</p>
+      </section>
       {% endfor %}
-    </div>
+    </section>
+  </main>
 
-    <div class="modal-actions">
-      <button type="button" id="clearDnsSelectionBtn">Leeren</button>
-      <button type="button" id="applyDnsSelectionBtn" class="primary">Übernehmen</button>
-    </div>
-  </dialog>
-  {% endif %}
-
-  <!-- Modal zum Bearbeiten eines bestehenden VLANs / Bereichs -->
-  <dialog id="editVlanModal" class="dns-modal">
+  <!-- Modal: Bereich hinzufügen -->
+  <dialog id="addVlanModal" class="ip-dialog">
     <div class="subnet-header modal-header-spaced">
-      <strong class="modal-title">Bereich bearbeiten</strong>
-      <button type="button" id="closeEditVlanModalTop">✕</button>
+      <strong class="modal-title">Bereich hinzufügen</strong>
+      <button type="button" id="closeAddVlanTop">✕</button>
+    </div>
+
+    <form method="post" action="/vlans/add">
+      <div class="modal-field">
+        <label for="addVlanName">Name</label>
+        <input id="addVlanName" type="text" name="name" required placeholder="z. B. Server / DMZ" />
+      </div>
+
+      <div class="modal-field">
+        <label for="addVlanTag">VLAN-ID (optional)</label>
+        <input id="addVlanTag" type="number" name="vlan_id" min="1" max="4094" placeholder="z. B. 10" />
+      </div>
+
+      <div class="modal-field">
+        <label for="addVlanCidr">CIDR oder IP-Bereich</label>
+        <input id="addVlanCidr" type="text" name="cidr" required placeholder="z. B. 192.168.10.0/24" />
+      </div>
+
+      {% if available_dns_servers %}
+      <div class="modal-field">
+        <label>DNS-Server (optional)</label>
+        <div class="checkbox-group">
+          {% for dns in available_dns_servers %}
+          <label>
+            <input type="checkbox" name="dns_servers" value="{{ dns }}" />
+            {{ dns }}
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="modal-field">
+        <label>
+          <input type="checkbox" name="pve_enabled" value="1" />
+          Proxmox-VE-Zuordnung für diesen Bereich aktivieren
+        </label>
+      </div>
+
+      {% if pve_clusters %}
+      <div class="modal-field">
+        <label for="addPveCluster">PVE-Cluster (optional)</label>
+        <select id="addPveCluster" name="pve_cluster_id">
+          <option value="">Alle aktiven Cluster</option>
+          {% for c in pve_clusters %}
+          <option value="{{ c.id }}">{{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+
+      <div class="modal-actions">
+        <button type="button" id="cancelAddVlanBtn">Abbrechen</button>
+        <button type="submit" class="primary">Anlegen &amp; scannen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal: Bereich bearbeiten -->
+  <dialog id="editVlanModal" class="ip-dialog">
+    <div class="subnet-header modal-header-spaced">
+      <strong id="editVlanTitle" class="modal-title">Bereich bearbeiten</strong>
+      <button type="button" id="closeEditVlanTop">✕</button>
     </div>
 
     <form id="editVlanForm" method="post" action="">
@@ -145,7 +222,7 @@
 
       <div class="modal-field">
         <label for="editVlanTag">VLAN-ID (optional)</label>
-        <input id="editVlanTag" type="number" name="vlan_tag" min="1" max="4094" placeholder="z. B. 50" />
+        <input id="editVlanTag" type="number" name="vlan_tag" min="1" max="4094" />
       </div>
 
       <div class="modal-field">
@@ -153,10 +230,24 @@
         <input id="editVlanCidr" type="text" name="cidr" required />
       </div>
 
+      {% if available_dns_servers %}
       <div class="modal-field">
-        <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+        <label>DNS-Server (optional)</label>
+        <div id="editDnsCheckboxes" class="checkbox-group">
+          {% for dns in available_dns_servers %}
+          <label>
+            <input type="checkbox" name="dns_servers" value="{{ dns }}" />
+            {{ dns }}
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="modal-field">
+        <label>
           <input id="editPveEnabled" type="checkbox" name="pve_enabled" value="1" />
-          PVE einbeziehen (VM/LXC-Cache abgleichen)
+          Proxmox-VE-Zuordnung für diesen Bereich aktivieren
         </label>
       </div>
 
@@ -164,25 +255,11 @@
       <div class="modal-field">
         <label for="editPveCluster">PVE-Cluster (optional)</label>
         <select id="editPveCluster" name="pve_cluster_id">
-          <option value="">Alle aktiven PVE-Cluster</option>
+          <option value="">Alle aktiven Cluster</option>
           {% for c in pve_clusters %}
           <option value="{{ c.id }}">{{ c.name }}</option>
           {% endfor %}
         </select>
-      </div>
-      {% endif %}
-
-      {% if available_dns_servers %}
-      <div class="modal-field">
-        <label>DNS-Server (optional mehrfach)</label>
-        <div class="dns-check-list">
-          {% for srv in available_dns_servers %}
-          <label class="dns-check-item">
-            <input type="checkbox" class="js-edit-dns-checkbox" name="dns_servers" value="{{ srv }}" />
-            <code>{{ srv }}</code>
-          </label>
-          {% endfor %}
-        </div>
       </div>
       {% endif %}
 
@@ -193,242 +270,147 @@
     </form>
   </dialog>
 
-  <!-- Akkordeon-Übersicht aller VLANs (es ist immer höchstens ein Bereich aufgeklappt) -->
-  {% if vlans %}
-  <div id="vlanAccordion" class="vlan-accordion">
-    {% for v in vlans %}
-    <details class="subnet-card vlan-accordion-item" {% if loop.first %}open{% endif %}>
-      <summary class="subnet-header vlan-accordion-summary">
-        <div class="vlan-summary-main">
-          <span class="vlan-chevron" aria-hidden="true">▸</span>
-          <a href="/vlan/{{ v.id }}" class="subnet-title">{{ v.name }}</a>
-          <span class="sub">
-            {% if v.vlan_id %}VLAN {{ v.vlan_id }} &middot; {% endif %}{{ v.cidr }}
-            {% if v.vlan_dns_list %}&middot; DNS: {{ v.vlan_dns_list | join(", ") }}{% endif %}
-            {% if v.pve_enabled %}
-              &middot; PVE: {{ v.pve_cluster_name or "Alle Cluster" }}
-            {% endif %}
-          </span>
-          <span class="sub">
-            Last Scan: {{ v.last_scan_display or "noch keiner" }} &middot; Intervall: {{ scan_interval_label or "alle 5 min" }}
-          </span>
-        </div>
-
-        <div class="subnet-actions">
-          <span class="badge status-belegt"><span class="swatch"></span>{{ v.belegt_count }} Belegt</span>
-          <span class="badge status-nicht_erreichbar"><span class="swatch"></span>{{ v.nicht_erreichbar_count }} Nicht erreichbar</span>
-          <span class="badge status-frei"><span class="swatch"></span>{{ v.frei_count }} Frei</span>
-          <a href="/vlan/{{ v.id }}" class="btn-link">Details</a>
-          <button
-            type="button"
-            class="js-edit-vlan-btn"
-            data-id="{{ v.id }}"
-            data-name="{{ v.name }}"
-            data-vlan-id="{{ v.vlan_id or '' }}"
-            data-cidr="{{ v.cidr }}"
-            data-dns="{{ v.vlan_dns_list | join(',') }}"
-            data-pve-enabled="{{ v.pve_enabled or 0 }}"
-            data-pve-cluster-id="{{ v.pve_cluster_id or '' }}"
-          >Bearbeiten</button>
-          <form method="post" action="/scan/{{ v.id }}" class="inline-form">
-            <button type="submit">Scannen</button>
-          </form>
-          <form
-            method="post"
-            action="/vlans/{{ v.id }}/delete"
-            class="inline-form"
-            onsubmit="return confirm('Bereich {{ v.name }} ({{ v.cidr }}) und alle zugehörigen IP-Einträge wirklich löschen?');"
-          >
-            <button type="submit" class="release">Löschen</button>
-          </form>
-        </div>
-      </summary>
-
-      <div class="ip-grid">
-        {% for item in v.ips %}
-        <a
-          href="/vlan/{{ v.id }}?focus_ip={{ item.ip }}#ip-{{ item.ip | replace('.', '-') }}"
-          class="ip-tile tile-{{ item.status }}"
-          title="{{ item.ip }} ({{ item.status }}{% if item.effective_dns %} - {{ item.effective_dns }}{% endif %}{% if item.mac_address %} - {{ item.mac_address }}{% endif %})"
-        >{{ item.last_octet }}</a>
-        {% endfor %}
-      </div>
-    </details>
-    {% endfor %}
-  </div>
-  {% else %}
-  <section class="subnet-card">
-    <span class="sub">Noch keine VLANs oder IP-Bereiche angelegt.</span>
-  </section>
-  {% endif %}
-
   <script>
     (function () {
-      // Theme-Umschalter (Standard <-> High-Contrast) mit localStorage & Tab-Sync
-      const themeToggleBtn = document.getElementById("themeToggleBtn");
-      const THEME_STORAGE_KEY = "ws_ipam_theme";
-
-      function applyTheme(themeValue) {
-        if (themeValue === "high-contrast") {
-          document.documentElement.setAttribute("data-theme", "high-contrast");
-        } else {
-          document.documentElement.removeAttribute("data-theme");
-        }
-        syncThemeUi();
+      // High-Contrast-Theme umschalten und in localStorage speichern
+      const themeBtn = document.getElementById("themeToggleBtn");
+      if (themeBtn) {
+        themeBtn.addEventListener("click", () => {
+          const isHighContrast = document.documentElement.getAttribute("data-theme") === "high-contrast";
+          if (isHighContrast) {
+            document.documentElement.removeAttribute("data-theme");
+            try { localStorage.setItem("ws_ipam_theme", "default"); } catch (_) {}
+          } else {
+            document.documentElement.setAttribute("data-theme", "high-contrast");
+            try { localStorage.setItem("ws_ipam_theme", "high-contrast"); } catch (_) {}
+          }
+        });
       }
 
-      function syncThemeUi() {
-        const isHighContrast =
-          document.documentElement.getAttribute("data-theme") === "high-contrast";
-        if (themeToggleBtn) {
-          themeToggleBtn.textContent = isHighContrast ? "Kontrast: An" : "Kontrast: Aus";
-          themeToggleBtn.setAttribute("aria-pressed", isHighContrast ? "true" : "false");
-          themeToggleBtn.classList.toggle("is-active", isHighContrast);
+      // Status- und Abschlussmeldung für Scans auf der Übersicht
+      const banner = document.getElementById("scanNoticeBanner");
+      const textEl = document.getElementById("scanNoticeText");
+
+      function showToast(message, isError) {
+        let toast = document.getElementById("copyToast");
+        if (!toast) {
+          toast = document.createElement("div");
+          toast.id = "copyToast";
+          toast.className = "copy-toast";
+          toast.setAttribute("role", "status");
+          toast.setAttribute("aria-live", "polite");
+          document.body.appendChild(toast);
         }
+        toast.textContent = message;
+        toast.classList.toggle("is-error", Boolean(isError));
+        toast.classList.add("is-visible");
+
+        clearTimeout(toast._hideTimer);
+        toast._hideTimer = setTimeout(() => {
+          toast.classList.remove("is-visible");
+        }, 2500);
       }
 
-      if (themeToggleBtn) {
-        syncThemeUi();
-        themeToggleBtn.addEventListener("click", () => {
-          const isHighContrast =
-            document.documentElement.getAttribute("data-theme") === "high-contrast";
-          const nextTheme = isHighContrast ? "" : "high-contrast";
-          try {
-            if (nextTheme) {
-              localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
-            } else {
-              localStorage.removeItem(THEME_STORAGE_KEY);
+      function showScanNotice(message) {
+        if (textEl) {
+          textEl.textContent = message;
+        }
+        if (banner) {
+          banner.hidden = false;
+        }
+        showToast(message, false);
+      }
+
+      function bindScanForm(selector, pendingLabel, noticeMessage) {
+        document.querySelectorAll(selector).forEach((form) => {
+          if (form.dataset.scanNoticeBound === "1") return;
+          form.dataset.scanNoticeBound = "1";
+
+          form.addEventListener("submit", () => {
+            const btn = form.querySelector('button[type="submit"]');
+            if (btn) {
+              btn.disabled = true;
+              btn.textContent = pendingLabel;
             }
-          } catch (_) {}
-          applyTheme(nextTheme);
-        });
-      }
-
-      window.addEventListener("storage", (ev) => {
-        if (ev.key !== THEME_STORAGE_KEY) return;
-        applyTheme(ev.newValue || "");
-      });
-
-      // Feedback beim Anlegen und Scannen eines neuen Bereichs
-      const addForm = document.getElementById("addAreaForm");
-      const addSubmitBtn = document.getElementById("addAreaSubmitBtn");
-      const addFeedbackBanner = document.getElementById("addAreaFeedbackBanner");
-      const addFeedbackText = document.getElementById("addAreaFeedbackText");
-
-      if (addForm) {
-        addForm.addEventListener("submit", () => {
-          if (addFeedbackText) {
-            addFeedbackText.textContent = "Bereich wird angelegt und gescannt – bitte warten...";
-          }
-          if (addFeedbackBanner) {
-            addFeedbackBanner.className = "notice-info";
-            addFeedbackBanner.hidden = false;
-          }
-          if (addSubmitBtn) {
-            addSubmitBtn.disabled = true;
-            addSubmitBtn.textContent = "Wird angelegt & gescannt...";
-          }
-        });
-      }
-
-      // DNS-Auswahl-Modal beim Anlegen eines Bereichs
-      const openBtn = document.getElementById("openDnsModalBtn");
-      const modal = document.getElementById("dnsSelectModal");
-      const closeTopBtn = document.getElementById("closeDnsModalTop");
-      const clearBtn = document.getElementById("clearDnsSelectionBtn");
-      const applyBtn = document.getElementById("applyDnsSelectionBtn");
-      const hiddenContainer = document.getElementById("selectedDnsHiddenInputs");
-      const checkboxes = Array.from(document.querySelectorAll(".js-dns-checkbox"));
-
-      let selectedValues = [];
-
-      function renderHiddenInputsAndLabel() {
-        if (!hiddenContainer || !openBtn) return;
-        hiddenContainer.innerHTML = "";
-        selectedValues.forEach((val) => {
-          const inp = document.createElement("input");
-          inp.type = "hidden";
-          inp.name = "dns_servers";
-          inp.value = val;
-          hiddenContainer.appendChild(inp);
-        });
-        openBtn.textContent = selectedValues.length
-          ? `DNS wählen (${selectedValues.length})`
-          : "DNS wählen (0)";
-      }
-
-      if (openBtn && modal) {
-        openBtn.addEventListener("click", () => {
-          checkboxes.forEach((cb) => {
-            cb.checked = selectedValues.includes(cb.value);
-          });
-          if (typeof modal.showModal === "function") {
-            modal.showModal();
-          }
-        });
-      }
-
-      if (clearBtn) {
-        clearBtn.addEventListener("click", () => {
-          checkboxes.forEach((cb) => {
-            cb.checked = false;
+            showScanNotice(noticeMessage);
           });
         });
       }
 
-      if (applyBtn && modal) {
-        applyBtn.addEventListener("click", () => {
-          selectedValues = checkboxes.filter((cb) => cb.checked).map((cb) => cb.value);
-          renderHiddenInputsAndLabel();
-          modal.close();
+      bindScanForm(
+        'form[action="/scan-all"]',
+        "Scan läuft...",
+        "Alle Netze werden gescannt – Seite wird danach neu geladen..."
+      );
+
+      bindScanForm(
+        'form[action^="/scan/"]',
+        "Scan läuft...",
+        "Netz wird gescannt – Seite wird danach neu geladen..."
+      );
+
+      if (/[?&](scanned|added)=/.test(window.location.search)) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("scanned");
+        url.searchParams.delete("scanned_vlan");
+        url.searchParams.delete("added");
+        const nextSearch = url.searchParams.toString();
+        const cleanUrl = url.pathname + (nextSearch ? `?${nextSearch}` : "") + url.hash;
+        window.history.replaceState({}, "", cleanUrl);
+      }
+
+      // Modal: Bereich hinzufügen
+      const addModal = document.getElementById("addVlanModal");
+      const openAddBtn = document.getElementById("openAddVlanBtn");
+      const closeAddTop = document.getElementById("closeAddVlanTop");
+      const cancelAddBtn = document.getElementById("cancelAddVlanBtn");
+
+      if (openAddBtn && addModal && typeof addModal.showModal === "function") {
+        openAddBtn.addEventListener("click", () => addModal.showModal());
+      }
+      if (closeAddTop && addModal) closeAddTop.addEventListener("click", () => addModal.close());
+      if (cancelAddBtn && addModal) cancelAddBtn.addEventListener("click", () => addModal.close());
+      if (addModal) {
+        addModal.addEventListener("click", (ev) => {
+          if (ev.target === addModal) addModal.close();
         });
       }
 
-      if (closeTopBtn && modal) {
-        closeTopBtn.addEventListener("click", () => modal.close());
-      }
-      if (modal) {
-        modal.addEventListener("click", (ev) => {
-          if (ev.target === modal) modal.close();
-        });
-      }
-
-      // Bearbeiten-Modal für bestehende VLANs
+      // Modal: Bereich bearbeiten
       const editModal = document.getElementById("editVlanModal");
       const editForm = document.getElementById("editVlanForm");
-      const editNameInput = document.getElementById("editVlanName");
-      const editTagInput = document.getElementById("editVlanTag");
-      const editCidrInput = document.getElementById("editVlanCidr");
-      const editPveEnabledInput = document.getElementById("editPveEnabled");
-      const editPveClusterSelect = document.getElementById("editPveCluster");
-      const closeEditTopBtn = document.getElementById("closeEditVlanModalTop");
+      const editTitle = document.getElementById("editVlanTitle");
+      const closeEditTop = document.getElementById("closeEditVlanTop");
       const cancelEditBtn = document.getElementById("cancelEditVlanBtn");
-      const editDnsBoxes = Array.from(document.querySelectorAll(".js-edit-dns-checkbox"));
+      const editName = document.getElementById("editVlanName");
+      const editTag = document.getElementById("editVlanTag");
+      const editCidr = document.getElementById("editVlanCidr");
+      const editPveEnabled = document.getElementById("editPveEnabled");
+      const editPveCluster = document.getElementById("editPveCluster");
+      const editDnsBox = document.getElementById("editDnsCheckboxes");
 
       document.querySelectorAll(".js-edit-vlan-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const vlanDbId = btn.dataset.id;
-          editForm.action = `/vlans/${vlanDbId}/update`;
-          editNameInput.value = btn.dataset.name || "";
-          editTagInput.value = btn.dataset.vlanId || "";
-          editCidrInput.value = btn.dataset.cidr || "";
+          const d = btn.dataset;
+          if (editForm) editForm.action = `/vlans/${d.id}/update`;
+          if (editTitle) editTitle.textContent = d.name ? `Bereich bearbeiten: ${d.name}` : "Bereich bearbeiten";
+          if (editName) editName.value = d.name || "";
+          if (editTag) editTag.value = d.vlanId || "";
+          if (editCidr) editCidr.value = d.cidr || "";
+          if (editPveEnabled) editPveEnabled.checked = d.pveEnabled === "1" || d.pveEnabled === "true";
+          if (editPveCluster) editPveCluster.value = d.pveClusterId || "";
 
-          if (editPveEnabledInput) {
-            editPveEnabledInput.checked =
-              btn.dataset.pveEnabled === "1" || btn.dataset.pveEnabled === "true";
+          if (editDnsBox) {
+            const activeDns = new Set(
+              (d.dns || "")
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean)
+            );
+            editDnsBox.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+              cb.checked = activeDns.has(cb.value.trim());
+            });
           }
-          if (editPveClusterSelect) {
-            editPveClusterSelect.value = btn.dataset.pveClusterId || "";
-          }
-
-          const activeDns = (btn.dataset.dns || "")
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean);
-
-          editDnsBoxes.forEach((cb) => {
-            cb.checked = activeDns.includes(cb.value);
-          });
 
           if (editModal && typeof editModal.showModal === "function") {
             editModal.showModal();
@@ -436,38 +418,24 @@
         });
       });
 
-      if (closeEditTopBtn && editModal) {
-        closeEditTopBtn.addEventListener("click", () => editModal.close());
-      }
-      if (cancelEditBtn && editModal) {
-        cancelEditBtn.addEventListener("click", () => editModal.close());
-      }
+      if (closeEditTop && editModal) closeEditTop.addEventListener("click", () => editModal.close());
+      if (cancelEditBtn && editModal) cancelEditBtn.addEventListener("click", () => editModal.close());
       if (editModal) {
         editModal.addEventListener("click", (ev) => {
           if (ev.target === editModal) editModal.close();
         });
       }
 
-      // Akkordeon-Logik: immer nur einen VLAN-Bereich gleichzeitig geöffnet halten;
-      // Klicks auf Links, Buttons oder Formulare im Summary laufen normal durch.
-      const accordionItems = Array.from(document.querySelectorAll(".vlan-accordion-item"));
-      accordionItems.forEach((detailsEl) => {
-        const summaryEl = detailsEl.querySelector("summary");
-        if (summaryEl) {
-          summaryEl.addEventListener("click", (ev) => {
-            if (ev.target.closest("a, button, form")) {
-              return;
-            }
-          });
-        }
-
-        detailsEl.addEventListener("toggle", () => {
-          if (!detailsEl.open) return;
-          accordionItems.forEach((otherEl) => {
-            if (otherEl !== detailsEl && otherEl.open) {
-              otherEl.open = false;
-            }
-          });
+      // Sicherheitsabfrage vor dem Löschen eines Bereichs
+      document.querySelectorAll(".js-delete-vlan-form").forEach((form) => {
+        form.addEventListener("submit", (ev) => {
+          const name = (form.dataset.name || "").trim();
+          const msg = name
+            ? `Soll der Bereich "${name}" inklusive aller IP-Einträge wirklich gelöscht werden?`
+            : "Soll dieser Bereich inklusive aller IP-Einträge wirklich gelöscht werden?";
+          if (!window.confirm(msg)) {
+            ev.preventDefault();
+          }
         });
       });
     })();
