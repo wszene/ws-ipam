@@ -126,6 +126,7 @@
                 class="ip-info-trigger js-ip-info-btn"
                 data-ip="{{ item.ip }}"
                 data-status="{{ item.status or '' }}"
+                data-is-static="{{ 1 if item.is_static else 0 }}"
                 data-static="{{ 'Ja' if item.is_static else 'Nein' }}"
                 data-mac="{{ item.mac_address or '' }}"
                 data-auto-dns="{{ item.auto_dns or item.dns_hostname or '' }}"
@@ -135,6 +136,11 @@
                 data-switch-name="{{ item.switch_name or '' }}"
                 data-switch-port="{{ item.switch_port or '' }}"
                 data-cable-label="{{ item.cable_label or '' }}"
+                data-pve-guest-type="{{ item.pve_guest_type or item.guest_type or '' }}"
+                data-pve-guest-name="{{ item.pve_guest_name or item.guest_name or '' }}"
+                data-pve-vmid="{{ item.pve_vmid or item.vmid or '' }}"
+                data-pve-cluster-name="{{ item.pve_cluster_name or item.cluster_name or item.pve_cluster or '' }}"
+                data-pve-node="{{ item.pve_node or item.node or '' }}"
               >{{ item.ip }}</button>
               <button
                 type="button"
@@ -340,19 +346,44 @@
       const closeInfoTop = document.getElementById("closeIpInfoTop");
       const closeInfoBtn = document.getElementById("closeIpInfoBtn");
 
-      const fieldDefs = [
-        ["IP-Adresse", "ip"],
-        ["Status", "status"],
-        ["Statische IP", "static"],
-        ["MAC-Adresse", "mac"],
-        ["DNS (Auto/PTR)", "autoDns"],
-        ["DNS (Manuell)", "manualDns"],
-        ["Notiz", "note"],
-        ["Patchpanel", "patchPanel"],
-        ["Switch", "switchName"],
-        ["Switchport", "switchPort"],
-        ["Kabellabel", "cableLabel"],
-      ];
+      const staticPinSvg =
+        '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="currentColor" style="vertical-align:-2px;margin-left:6px;color:var(--border-accent);">' +
+        '<path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a5.927 5.927 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182c-.195.195-1.219.902-1.414.707-.195-.195.512-1.22.707-1.414l3.182-3.182-2.828-2.829a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a5.922 5.922 0 0 1 1.013.16l3.134-3.133a2.772 2.772 0 0 1-.04-.461c0-.43.108-1.022.589-1.503a.5.5 0 0 1 .353-.146z"/>' +
+        "</svg>";
+
+      function appendInfoRow(label, contentNodeOrText, isHtml = false) {
+        const dt = document.createElement("dt");
+        dt.textContent = label;
+
+        const dd = document.createElement("dd");
+        if (isHtml) {
+          dd.innerHTML = contentNodeOrText;
+        } else {
+          dd.textContent = contentNodeOrText;
+        }
+
+        infoFields.appendChild(dt);
+        infoFields.appendChild(dd);
+      }
+
+      function appendDividerRow() {
+        const hr = document.createElement("hr");
+        hr.style.gridColumn = "1 / -1";
+        hr.style.border = "0";
+        hr.style.borderTop = "1px solid var(--border-divider)";
+        hr.style.margin = "4px 0";
+        infoFields.appendChild(hr);
+      }
+
+      function buildVmLxcValue(d) {
+        const type = (d.pveGuestType || "").trim().toUpperCase();
+        const name = (d.pveGuestName || "").trim();
+        const vmid = (d.pveVmid || "").trim();
+
+        const left = type && name ? `${type}: ${name}` : (name || type);
+        if (left && vmid) return `${left} / ${vmid}`;
+        return left || vmid || "";
+      }
 
       document.querySelectorAll(".js-ip-info-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -361,20 +392,77 @@
           infoFields.innerHTML = "";
           let count = 0;
 
-          fieldDefs.forEach(([label, key]) => {
-            const val = (d[key] || "").trim();
-            if (!val) return;
+          const vmLxcVal = buildVmLxcValue(d);
+          if (vmLxcVal) {
+            appendInfoRow("VM/LXC", vmLxcVal);
             count += 1;
+          }
 
-            const dt = document.createElement("dt");
-            dt.textContent = label;
+          const clusterVal = (d.pveClusterName || "").trim();
+          if (clusterVal) {
+            appendInfoRow("Cluster", clusterVal);
+            count += 1;
+          }
 
-            const dd = document.createElement("dd");
-            dd.textContent = val;
+          const nodeVal = (d.pveNode || "").trim();
+          if (nodeVal) {
+            appendInfoRow("Node", nodeVal);
+            count += 1;
+          }
 
-            infoFields.appendChild(dt);
-            infoFields.appendChild(dd);
-          });
+          const manualDnsVal = (d.manualDns || "").trim();
+          if (manualDnsVal) {
+            appendInfoRow("Manueller DNS / Hostname", manualDnsVal);
+            count += 1;
+          }
+
+          const ipVal = (d.ip || "").trim();
+          const isStatic = d.isStatic === "1" || d.isStatic === "true";
+          if (ipVal) {
+            if (isStatic) {
+              const escapedIp = ipVal
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;");
+              appendInfoRow(
+                "IP-Adresse",
+                `${escapedIp}<span title="Statische IP" aria-label="Statische IP">${staticPinSvg}</span>`,
+                true
+              );
+            } else {
+              appendInfoRow("IP-Adresse", ipVal);
+            }
+            count += 1;
+          }
+
+          const macVal = (d.mac || "").trim();
+          if (macVal) {
+            appendInfoRow("MAC-Adresse", macVal);
+            count += 1;
+          }
+
+          const noteVal = (d.note || "").trim();
+          if (noteVal) {
+            appendInfoRow("Notiz", noteVal);
+            count += 1;
+          }
+
+          const cablingFields = [
+            ["Patchpanel", (d.patchPanel || "").trim()],
+            ["Switchname", (d.switchName || "").trim()],
+            ["Switchport", (d.switchPort || "").trim()],
+            ["Kabellabel", (d.cableLabel || "").trim()],
+          ].filter(([, val]) => Boolean(val));
+
+          if (cablingFields.length > 0) {
+            if (count > 0) {
+              appendDividerRow();
+            }
+            cablingFields.forEach(([label, val]) => {
+              appendInfoRow(label, val);
+              count += 1;
+            });
+          }
 
           infoEmpty.hidden = count !== 0;
           infoFields.hidden = count === 0;
