@@ -141,6 +141,8 @@
                 data-pve-vmid="{{ item.pve_vmid or item.vmid or '' }}"
                 data-pve-cluster-name="{{ item.pve_cluster_name or item.cluster_name or item.pve_cluster or '' }}"
                 data-pve-node="{{ item.pve_node or item.node or '' }}"
+                data-pve-interfaces-count="{{ item.pve_interfaces_count or '' }}"
+                data-pve-other-ips="{{ item.pve_other_ips or '' }}"
               >{{ item.ip }}</button>
               <button
                 type="button"
@@ -438,6 +440,14 @@
           const macVal = (d.mac || "").trim();
           if (macVal) {
             appendInfoRow("MAC-Adresse", macVal);
+            count += 1;
+          }
+
+          const otherIpsVal = (d.pveOtherIps || "").trim();
+          const ifaceCountNum = parseInt(d.pveInterfacesCount || "0", 10) || 0;
+          if (otherIpsVal) {
+            const suffix = ifaceCountNum > 1 ? ` (${ifaceCountNum} NICs/IPs)` : "";
+            appendInfoRow("Weitere IPs / NICs", `${otherIpsVal}${suffix}`);
             count += 1;
           }
 

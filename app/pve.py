@@ -465,7 +465,7 @@ def attach_pve_metadata(
     *,
     cluster_id: int | None = None,
 ) -> None:
-    """Hängt PVE-Metadaten (Typ, Name, VMID, Cluster, Node) an die IP-Einträge an."""
+    """Hängt PVE-Metadaten (inkl. Multi-NIC-Infos) an die IP-Einträge an."""
     if not ips:
         return
 
@@ -495,6 +495,7 @@ def attach_pve_metadata(
     rows = conn.execute(
         f"""
         SELECT
+            g.id AS guest_id,
             g.vmid,
             g.guest_type,
             g.name AS guest_name,
@@ -517,26 +518,42 @@ def attach_pve_metadata(
 
     by_ip: dict[str, tuple[int, sqlite3.Row]] = {}
     by_mac: dict[str, tuple[int, sqlite3.Row]] = {}
+    guest_ips: dict[int, list[str]] = {}
+    guest_ifaces: dict[int, set[str]] = {}
 
     for r in rows:
         iface = (r["interface_name"] or "").strip().lower()
         if iface.startswith(_IGNORED_IFACE_PREFIXES):
             continue
 
+        guest_id = int(r["guest_id"])
         rank = _SOURCE_RANK.get((r["source"] or "").strip().lower(), 0)
         ip_raw = (r["ip_address"] or "").strip()
         mac_norm = normalize_mac(r["mac_address"])
 
+        if iface:
+            guest_ifaces.setdefault(guest_id, set()).add(iface)
+
         valid_ip = ""
-        if ip_raw:
+        if ip_raw and not _is_ignored_ip(ip_raw):
             try:
                 ip_obj = ipaddress.ip_address(ip_raw)
-                if network is None or ip_obj in network:
-                    valid_ip = str(ip_obj)
+                valid_ip = str(ip_obj)
+                g_list = guest_ips.setdefault(guest_id, [])
+                if valid_ip not in g_list:
+                    g_list.append(valid_ip)
             except ValueError:
                 valid_ip = ""
 
+        in_vlan = False
         if valid_ip:
+            try:
+                ip_obj = ipaddress.ip_address(valid_ip)
+                in_vlan = network is None or ip_obj in network
+            except ValueError:
+                in_vlan = False
+
+        if valid_ip and in_vlan:
             cur = by_ip.get(valid_ip)
             if cur is None or rank >= cur[0]:
                 by_ip[valid_ip] = (rank, r)
@@ -555,8 +572,15 @@ def attach_pve_metadata(
             continue
 
         match = match_entry[1]
+        guest_id = int(match["guest_id"])
+        all_guest_ips = guest_ips.get(guest_id, [])
+        other_ips = [ip for ip in all_guest_ips if ip != ip_str]
+        iface_count = max(len(guest_ifaces.get(guest_id, set())), len(all_guest_ips))
+
         item["pve_guest_type"] = match["guest_type"] or ""
         item["pve_guest_name"] = match["guest_name"] or ""
         item["pve_vmid"] = str(match["vmid"]) if match["vmid"] is not None else ""
         item["pve_cluster_name"] = match["cluster_name"] or ""
         item["pve_node"] = match["node"] or ""
+        item["pve_interfaces_count"] = iface_count
+        item["pve_other_ips"] = ", ".join(other_ips)
