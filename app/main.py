@@ -7,7 +7,7 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request
@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette import status
 
-from app.database import get_connection, init_db
+from app.database import get_connection, init_db, list_pve_clusters
 from app.scanner import (
     DEFAULT_DNS_SERVERS,
     MAX_FAIL_COUNT,
@@ -28,6 +28,18 @@ from app.scanner import (
     scan_all_vlans,
     scan_vlan,
 )
+
+# Optionales PVE-Modul (app/pve.py)
+try:
+    from app.pve import (  # type: ignore[import-not-found]
+        sync_all_pve_clusters,
+        sync_pve_cluster,
+        test_pve_cluster_connection,
+    )
+except ImportError:
+    sync_all_pve_clusters = None  # type: ignore[assignment]
+    sync_pve_cluster = None  # type: ignore[assignment]
+    test_pve_cluster_connection = None  # type: ignore[assignment]
 
 # Standardwerte und Konstanten für Scanner, Zeitzone und Authentifizierung
 BACKGROUND_SCAN_INTERVAL = int(os.getenv("BACKGROUND_SCAN_INTERVAL", "300"))
@@ -206,6 +218,48 @@ def _parse_bool_flag(raw: str | None) -> int:
     return 1 if str(raw).strip().lower() in {"1", "true", "on", "yes"} else 0
 
 
+def _parse_optional_pve_cluster_id(raw: str | None) -> int | None:
+    """Wandelt eine optionale PVE-Cluster-ID in int oder None um."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+    try:
+        cluster_id = int(cleaned)
+    except ValueError:
+        return None
+    if cluster_id <= 0:
+        return None
+
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id FROM pve_clusters WHERE id = ?", (cluster_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    return cluster_id if row else None
+
+
+def _normalize_pve_base_url(raw_url: str) -> str:
+    """Bereinigt eine PVE-URL (ohne trailing Slash)."""
+    cleaned = (raw_url or "").strip().rstrip("/")
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="PVE-API-URL ist erforderlich.")
+    if not cleaned.startswith(("http://", "https://")):
+        raise HTTPException(
+            status_code=400,
+            detail="PVE-API-URL muss mit http:// oder https:// beginnen.",
+        )
+    return cleaned
+
+
+def _settings_redirect(message: str, is_error: bool = False) -> RedirectResponse:
+    """Leitet sauber mit PRG-Feedback zurück auf /settings."""
+    err_flag = "1" if is_error else "0"
+    url = f"/settings?pve_err={err_flag}&pve_msg={quote(message)}"
+    return RedirectResponse(url=url, status_code=status.HTTP_303_SEE_OTHER)
+
+
 def _append_saved_params(target_url: str, saved_ip: str) -> str:
     """Fügt saved=1 und saved_ip an eine Ziel-URL an, ohne bestehende Parameter zu verlieren."""
     parts = urlsplit(target_url)
@@ -235,6 +289,11 @@ async def _background_scanner_loop() -> None:
             await scan_all_vlans(default_dns_servers=get_active_default_dns())
         except Exception as exc:
             print(f"[Scanner-Fehler] Hintergrund-Scan fehlgeschlagen: {exc}")
+        if callable(sync_all_pve_clusters):
+            try:
+                await asyncio.to_thread(sync_all_pve_clusters)
+            except Exception as exc:
+                print(f"[PVE-Sync-Fehler] Hintergrund-Sync fehlgeschlagen: {exc}")
 
 
 @asynccontextmanager
@@ -368,7 +427,6 @@ async def index(request: Request, added: int = Query(default=0)) -> Any:
     finally:
         conn.close()
 
-    # IP-Einträge nach VLAN gruppieren und für die Kachelansicht aufbereiten
     ips_by_vlan: dict[int, list[dict[str, Any]]] = {}
     for item in ips_raw:
         vid = item["vlan_id"]
@@ -386,7 +444,11 @@ async def index(request: Request, added: int = Query(default=0)) -> Any:
             }
         )
 
-    # Kennzahlen und Zeitstempel je VLAN berechnen
+    pve_clusters = [dict(r) for r in list_pve_clusters(only_enabled=False)]
+    pve_cluster_names = {
+        int(c["id"]): str(c["name"]) for c in pve_clusters if c.get("id") is not None
+    }
+
     vlans: list[dict[str, Any]] = []
     for v in vlans_raw:
         v_ips = ips_by_vlan.get(v["id"], [])
@@ -397,9 +459,19 @@ async def index(request: Request, added: int = Query(default=0)) -> Any:
         frei_count = sum(1 for x in v_ips if x["status"] == "frei")
         vlan_dns = parse_dns_list(v.get("dns_servers"))
         last_scan_display = format_last_scan(v.get("last_scan"))
+        pve_enabled = int(v.get("pve_enabled") or 0)
+        pve_cluster_id = v.get("pve_cluster_id")
+        pve_cluster_name = (
+            pve_cluster_names.get(int(pve_cluster_id))
+            if pve_cluster_id is not None
+            else None
+        )
         vlans.append(
             {
                 **v,
+                "pve_enabled": pve_enabled,
+                "pve_cluster_id": pve_cluster_id,
+                "pve_cluster_name": pve_cluster_name,
                 "vlan_dns_list": vlan_dns,
                 "last_scan_display": last_scan_display,
                 "ips": v_ips,
@@ -418,6 +490,7 @@ async def index(request: Request, added: int = Query(default=0)) -> Any:
             "app_title": get_app_title(),
             "app_subtitle": get_app_subtitle(),
             "vlans": vlans,
+            "pve_clusters": pve_clusters,
             "available_dns_servers": get_available_dns_options(),
             "scan_interval_seconds": interval_sec,
             "scan_interval_label": format_scan_interval_label(interval_sec),
@@ -433,6 +506,8 @@ async def add_vlan(
     vlan_id: int | None = Form(default=None),
     cidr: str = Form(...),
     dns_servers: list[str] = Form(default=[]),
+    pve_enabled: str = Form(default=""),
+    pve_cluster_id: str = Form(default=""),
 ) -> RedirectResponse:
     """Legt einen neuen VLAN-/IP-Bereich an, erzeugt die IPs und startet einen Scan."""
     redirect = _require_auth(request)
@@ -454,12 +529,24 @@ async def add_vlan(
         ) from exc
 
     selected_dns = ", ".join(parse_dns_list(",".join(dns_servers)))
+    pve_flag = _parse_bool_flag(pve_enabled)
+    parsed_cluster_id = _parse_optional_pve_cluster_id(pve_cluster_id)
 
     conn = get_connection()
     try:
         cur = conn.execute(
-            "INSERT INTO vlans (name, vlan_id, cidr, dns_servers) VALUES (?, ?, ?, ?)",
-            (clean_name, vlan_id, normalized_target, selected_dns),
+            """
+            INSERT INTO vlans (name, vlan_id, cidr, dns_servers, pve_enabled, pve_cluster_id)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                clean_name,
+                vlan_id,
+                normalized_target,
+                selected_dns,
+                pve_flag,
+                parsed_cluster_id,
+            ),
         )
         conn.commit()
         new_id = cur.lastrowid
@@ -504,8 +591,10 @@ async def update_vlan(
     vlan_tag: str = Form(default=""),
     cidr: str = Form(...),
     dns_servers: list[str] = Form(default=[]),
+    pve_enabled: str = Form(default=""),
+    pve_cluster_id: str = Form(default=""),
 ) -> RedirectResponse:
-    """Aktualisiert Name, VLAN-Tag, CIDR/Bereich und DNS-Server eines VLANs."""
+    """Aktualisiert Name, VLAN-Tag, CIDR/Bereich, DNS und PVE-Optionen eines VLANs."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -537,6 +626,8 @@ async def update_vlan(
         ) from exc
 
     selected_dns = ", ".join(parse_dns_list(",".join(dns_servers)))
+    pve_flag = _parse_bool_flag(pve_enabled)
+    parsed_cluster_id = _parse_optional_pve_cluster_id(pve_cluster_id)
 
     conn = get_connection()
     try:
@@ -550,16 +641,24 @@ async def update_vlan(
         conn.execute(
             """
             UPDATE vlans
-            SET name = ?, vlan_id = ?, cidr = ?, dns_servers = ?
+            SET name = ?, vlan_id = ?, cidr = ?, dns_servers = ?,
+                pve_enabled = ?, pve_cluster_id = ?
             WHERE id = ?
             """,
-            (clean_name, parsed_vlan_id, normalized_target, selected_dns, vlan_id),
+            (
+                clean_name,
+                parsed_vlan_id,
+                normalized_target,
+                selected_dns,
+                pve_flag,
+                parsed_cluster_id,
+                vlan_id,
+            ),
         )
         conn.commit()
     finally:
         conn.close()
 
-    # Bei geändertem Zielbereich IP-Einträge ergänzen und direkt neu scannen
     if normalized_target != old_cidr:
         ensure_subnet_ips(vlan_id, normalized_target)
         await scan_vlan(vlan_id, default_dns_servers=get_active_default_dns())
@@ -824,14 +923,21 @@ async def release_ip(ip_id: int, request: Request) -> RedirectResponse:
 
 
 @app.get("/settings")
-async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
-    """Zeigt die Einstellungsseite für Titel, Subtitle, Intervall, Fehlerlimit und DNS."""
+async def settings_page(
+    request: Request,
+    saved: int = Query(default=0),
+    pve_msg: str = Query(default=""),
+    pve_err: int = Query(default=0),
+) -> Any:
+    """Zeigt die Einstellungsseite inklusive Proxmox-VE-Cluster-Verwaltung an."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
 
     raw_defaults = get_setting("default_dns_servers", ", ".join(DEFAULT_DNS_SERVERS))
     raw_dns = get_setting("dns_servers", ", ".join(DEFAULT_DNS_SERVERS))
+    pve_clusters = [dict(r) for r in list_pve_clusters(only_enabled=False)]
+
     return templates.TemplateResponse(
         request=request,
         name="settings.html",
@@ -842,6 +948,9 @@ async def settings_page(request: Request, saved: int = Query(default=0)) -> Any:
             "max_fail_count": get_max_fail_count_setting(),
             "default_dns_servers": raw_defaults,
             "dns_servers": raw_dns,
+            "pve_clusters": pve_clusters,
+            "pve_message": pve_msg.strip(),
+            "pve_error": bool(pve_err),
             "saved": bool(saved),
         },
     )
@@ -903,3 +1012,240 @@ async def save_settings(
     return RedirectResponse(
         url="/settings?saved=1", status_code=status.HTTP_303_SEE_OTHER
     )
+
+
+# --- Proxmox-VE-Cluster-Verwaltung ---
+
+
+@app.post("/settings/pve-clusters/add")
+async def add_pve_cluster(
+    request: Request,
+    name: str = Form(...),
+    base_url: str = Form(...),
+    api_token_id: str = Form(...),
+    api_token_secret: str = Form(...),
+    timeout_seconds: int = Form(default=10),
+    verify_ssl: str = Form(default=""),
+    enabled: str = Form(default=""),
+) -> RedirectResponse:
+    """Legt einen neuen PVE-Cluster inklusive eigenem API-Token an."""
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
+    clean_name = name.strip()
+    clean_url = _normalize_pve_base_url(base_url)
+    clean_token_id = api_token_id.strip()
+    clean_secret = api_token_secret.strip()
+    clean_timeout = max(2, min(120, int(timeout_seconds or 10)))
+    verify_flag = _parse_bool_flag(verify_ssl)
+    enabled_flag = _parse_bool_flag(enabled)
+
+    if not clean_name or not clean_token_id or not clean_secret:
+        return _settings_redirect(
+            "Name, Token-ID und API-Token-Secret sind erforderlich.", is_error=True
+        )
+
+    conn = get_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO pve_clusters (
+                name, base_url, api_token_id, api_token_secret,
+                verify_ssl, timeout_seconds, enabled
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                clean_name,
+                clean_url,
+                clean_token_id,
+                clean_secret,
+                verify_flag,
+                clean_timeout,
+                enabled_flag,
+            ),
+        )
+        conn.commit()
+    except Exception as exc:
+        return _settings_redirect(
+            f"PVE-Cluster konnte nicht gespeichert werden: {exc}", is_error=True
+        )
+    finally:
+        conn.close()
+
+    return _settings_redirect(f"PVE-Cluster „{clean_name}“ angelegt.")
+
+
+@app.post("/settings/pve-clusters/{cluster_id}/update")
+async def update_pve_cluster(
+    cluster_id: int,
+    request: Request,
+    name: str = Form(...),
+    base_url: str = Form(...),
+    api_token_id: str = Form(...),
+    api_token_secret: str = Form(default=""),
+    timeout_seconds: int = Form(default=10),
+    verify_ssl: str = Form(default=""),
+    enabled: str = Form(default=""),
+) -> RedirectResponse:
+    """Aktualisiert einen bestehenden PVE-Cluster; leeres Secret behält den Altstand."""
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
+    clean_name = name.strip()
+    clean_url = _normalize_pve_base_url(base_url)
+    clean_token_id = api_token_id.strip()
+    clean_secret = api_token_secret.strip()
+    clean_timeout = max(2, min(120, int(timeout_seconds or 10)))
+    verify_flag = _parse_bool_flag(verify_ssl)
+    enabled_flag = _parse_bool_flag(enabled)
+
+    if not clean_name or not clean_token_id:
+        return _settings_redirect("Name und Token-ID sind erforderlich.", is_error=True)
+
+    conn = get_connection()
+    try:
+        existing = conn.execute(
+            "SELECT id FROM pve_clusters WHERE id = ?", (cluster_id,)
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="PVE-Cluster nicht gefunden.")
+
+        if clean_secret:
+            conn.execute(
+                """
+                UPDATE pve_clusters
+                SET name = ?, base_url = ?, api_token_id = ?, api_token_secret = ?,
+                    verify_ssl = ?, timeout_seconds = ?, enabled = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (
+                    clean_name,
+                    clean_url,
+                    clean_token_id,
+                    clean_secret,
+                    verify_flag,
+                    clean_timeout,
+                    enabled_flag,
+                    cluster_id,
+                ),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE pve_clusters
+                SET name = ?, base_url = ?, api_token_id = ?,
+                    verify_ssl = ?, timeout_seconds = ?, enabled = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (
+                    clean_name,
+                    clean_url,
+                    clean_token_id,
+                    verify_flag,
+                    clean_timeout,
+                    enabled_flag,
+                    cluster_id,
+                ),
+            )
+        conn.commit()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        return _settings_redirect(
+            f"PVE-Cluster konnte nicht aktualisiert werden: {exc}", is_error=True
+        )
+    finally:
+        conn.close()
+
+    return _settings_redirect(f"PVE-Cluster „{clean_name}“ aktualisiert.")
+
+
+@app.post("/settings/pve-clusters/{cluster_id}/delete")
+async def delete_pve_cluster(cluster_id: int, request: Request) -> RedirectResponse:
+    """Löscht einen PVE-Cluster (Cache-Einträge fallen per Foreign Key mit weg)."""
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, name FROM pve_clusters WHERE id = ?", (cluster_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="PVE-Cluster nicht gefunden.")
+        cluster_name = str(row["name"])
+        conn.execute("DELETE FROM pve_clusters WHERE id = ?", (cluster_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    return _settings_redirect(f"PVE-Cluster „{cluster_name}“ gelöscht.")
+
+
+@app.post("/settings/pve-clusters/{cluster_id}/test")
+async def test_pve_cluster(cluster_id: int, request: Request) -> RedirectResponse:
+    """Testet den lesenden API-Zugriff eines einzelnen PVE-Clusters."""
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
+    if not callable(test_pve_cluster_connection):
+        return _settings_redirect(
+            "Modul app/pve.py ist noch nicht angelegt.", is_error=True
+        )
+
+    try:
+        info = await asyncio.to_thread(test_pve_cluster_connection, cluster_id)
+        return _settings_redirect(f"PVE-Verbindungstest OK: {info}", is_error=False)
+    except Exception as exc:
+        return _settings_redirect(
+            f"PVE-Verbindungstest fehlgeschlagen: {exc}", is_error=True
+        )
+
+
+@app.post("/settings/pve-clusters/{cluster_id}/sync")
+async def sync_single_pve_cluster(
+    cluster_id: int, request: Request
+) -> RedirectResponse:
+    """Synchronisiert das Inventar eines einzelnen PVE-Clusters in den Cache."""
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
+    if not callable(sync_pve_cluster):
+        return _settings_redirect(
+            "Modul app/pve.py ist noch nicht angelegt.", is_error=True
+        )
+
+    try:
+        summary = await asyncio.to_thread(sync_pve_cluster, cluster_id)
+        return _settings_redirect(f"PVE-Sync abgeschlossen: {summary}", is_error=False)
+    except Exception as exc:
+        return _settings_redirect(f"PVE-Sync fehlgeschlagen: {exc}", is_error=True)
+
+
+@app.post("/settings/pve-clusters/sync-all")
+async def sync_all_pve_clusters_route(request: Request) -> RedirectResponse:
+    """Synchronisiert alle aktiven PVE-Cluster in den Cache."""
+    redirect = _require_auth(request)
+    if redirect:
+        return redirect
+
+    if not callable(sync_all_pve_clusters):
+        return _settings_redirect(
+            "Modul app/pve.py ist noch nicht angelegt.", is_error=True
+        )
+
+    try:
+        summary = await asyncio.to_thread(sync_all_pve_clusters)
+        return _settings_redirect(
+            f"Alle PVE-Cluster synchronisiert: {summary}", is_error=False
+        )
+    except Exception as exc:
+        return _settings_redirect(f"PVE-Sync fehlgeschlagen: {exc}", is_error=True)

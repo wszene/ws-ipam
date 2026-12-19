@@ -29,8 +29,14 @@
   </header>
 
   {% if saved %}
-  <div class="subnet-card subnet-card--compact" style="border-color: #22c55e; color: #4ade80;">
+  <div class="notice-success">
     Einstellungen gespeichert.
+  </div>
+  {% endif %}
+
+  {% if pve_message %}
+  <div class="{% if pve_error %}error{% else %}notice-success{% endif %}">
+    {{ pve_message }}
   </div>
   {% endif %}
 
@@ -45,7 +51,7 @@
     <form method="post" action="/settings" class="inline" style="background: none; border: none; padding: 0; margin: 0; flex-direction: column; align-items: stretch; gap: 12px;">
       <!-- Toolname und direkt darunter der konfigurierbare Subtitle -->
       <div>
-        <label for="app_title" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Toolname</label>
+        <label for="app_title" style="display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-label);">Toolname</label>
         <input
           id="app_title"
           name="app_title"
@@ -57,7 +63,7 @@
       </div>
 
       <div>
-        <label for="app_subtitle" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Subtitle (Header)</label>
+        <label for="app_subtitle" style="display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-label);">Subtitle (Header)</label>
         <input
           id="app_subtitle"
           name="app_subtitle"
@@ -74,11 +80,11 @@
       {% set is_preset = cur_sec in preset_values %}
 
       <div>
-        <label for="scan_interval_preset" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Scan-Intervall</label>
+        <label for="scan_interval_preset" style="display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-label);">Scan-Intervall</label>
         <select
           id="scan_interval_preset"
           name="scan_interval_preset"
-          style="width: 100%; max-width: 420px; padding: 7px 10px; border-radius: 5px; border: 1px solid #444; background: #141414; color: #fff; font-size: 13px;"
+          style="width: 100%; max-width: 420px;"
         >
           <option value="300" {% if cur_sec == 300 %}selected{% endif %}>5 min (300 s)</option>
           <option value="600" {% if cur_sec == 600 %}selected{% endif %}>10 min (600 s)</option>
@@ -90,7 +96,7 @@
       </div>
 
       <div id="customIntervalBox" style="{% if is_preset %}display: none;{% endif %}">
-        <label for="scan_interval_seconds" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Manuelles Scan-Intervall (Sekunden)</label>
+        <label for="scan_interval_seconds" style="display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-label);">Manuelles Scan-Intervall (Sekunden)</label>
         <input
           id="scan_interval_seconds"
           name="scan_interval_seconds"
@@ -105,7 +111,7 @@
 
       <!-- Schwelle für aufeinanderfolgende Scan-Fehler -->
       <div>
-        <label for="max_fail_count" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Fehlversuche bis „nicht erreichbar“</label>
+        <label for="max_fail_count" style="display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-label);">Fehlversuche bis „nicht erreichbar“</label>
         <input
           id="max_fail_count"
           name="max_fail_count"
@@ -120,24 +126,24 @@
 
       <!-- Standard-DNS-Server (Fallback) und Auswahlpool für VLANs -->
       <div>
-        <label for="default_dns_servers" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">Default DNS-Server (Fallback für Scanner &amp; PTR, komma- oder zeilengetrennt)</label>
+        <label for="default_dns_servers" style="display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-label);">Default DNS-Server (Fallback für Scanner &amp; PTR, komma- oder zeilengetrennt)</label>
         <textarea
           id="default_dns_servers"
           name="default_dns_servers"
           rows="2"
           placeholder="1.1.1.1, 9.9.9.9"
-          style="width: 100%; max-width: 420px; padding: 7px 10px; border-radius: 5px; border: 1px solid #444; background: #141414; color: #fff; font-size: 13px;"
+          style="width: 100%; max-width: 420px;"
         >{{ default_dns_servers or "1.1.1.1, 9.9.9.9" }}</textarea>
       </div>
 
       <div>
-        <label for="dns_servers" style="display: block; margin-bottom: 6px; font-size: 13px; color: #cbd5e1;">DNS-Server (komma- oder zeilengetrennt – stehen danach beim Anlegen zur Mehrfachauswahl bereit)</label>
+        <label for="dns_servers" style="display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-label);">DNS-Server (komma- oder zeilengetrennt – stehen danach beim Anlegen zur Mehrfachauswahl bereit)</label>
         <textarea
           id="dns_servers"
           name="dns_servers"
           rows="3"
           placeholder="192.168.5.1, 192.168.10.1, 1.1.1.1"
-          style="width: 100%; max-width: 420px; padding: 7px 10px; border-radius: 5px; border: 1px solid #444; background: #141414; color: #fff; font-size: 13px;"
+          style="width: 100%; max-width: 420px;"
         >{{ dns_servers or "" }}</textarea>
       </div>
 
@@ -146,6 +152,199 @@
       </div>
     </form>
   </section>
+
+  <!-- Proxmox-VE-Cluster (Multi-Cluster mit eigenen Lesetokens) -->
+  <section class="subnet-card">
+    <div class="subnet-header">
+      <div>
+        <span class="subnet-title">Proxmox-VE-Cluster</span>
+        <span class="sub">Nur-lesende API-Tokens (Rolle <code>PVEAuditor</code>) pro Cluster</span>
+      </div>
+      {% if pve_clusters %}
+      <form method="post" action="/settings/pve-clusters/sync-all" class="inline-form">
+        <button type="submit" class="primary">Alle Cluster synchronisieren</button>
+      </form>
+      {% endif %}
+    </div>
+
+    {% if pve_clusters %}
+    <div style="overflow-x: auto; margin-bottom: 18px;">
+      <table class="ip-table">
+        <thead>
+          <tr>
+            <th>Cluster</th>
+            <th>API-URL</th>
+            <th>Token-ID</th>
+            <th>TLS</th>
+            <th>Status</th>
+            <th>Letzter Sync</th>
+            <th>Fehler</th>
+            <th>Aktionen</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in pve_clusters %}
+          <tr>
+            <td><strong>{{ c.name }}</strong></td>
+            <td><code>{{ c.base_url }}</code></td>
+            <td><code>{{ c.api_token_id }}</code></td>
+            <td>{{ "SSL prüfen" if c.verify_ssl else "Ignore" }}</td>
+            <td>
+              {% if c.enabled %}
+                <span class="badge status-belegt"><span class="swatch"></span>Aktiv</span>
+              {% else %}
+                <span class="badge status-frei"><span class="swatch"></span>Aus</span>
+              {% endif %}
+            </td>
+            <td class="sub">{{ c.last_synced_at or "noch keiner" }}</td>
+            <td>
+              {% if c.last_error %}
+                <span class="hint-manual" title="{{ c.last_error }}">{{ c.last_error }}</span>
+              {% else %}
+                <span class="hint-muted">-</span>
+              {% endif %}
+            </td>
+            <td>
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="js-edit-pve-btn"
+                  data-id="{{ c.id }}"
+                  data-name="{{ c.name }}"
+                  data-base-url="{{ c.base_url }}"
+                  data-token-id="{{ c.api_token_id }}"
+                  data-verify-ssl="{{ c.verify_ssl or 0 }}"
+                  data-timeout="{{ c.timeout_seconds or 10 }}"
+                  data-enabled="{{ c.enabled or 0 }}"
+                >Bearbeiten</button>
+                <form method="post" action="/settings/pve-clusters/{{ c.id }}/test" class="inline-form">
+                  <button type="submit">Testen</button>
+                </form>
+                <form method="post" action="/settings/pve-clusters/{{ c.id }}/sync" class="inline-form">
+                  <button type="submit">Sync</button>
+                </form>
+                <form
+                  method="post"
+                  action="/settings/pve-clusters/{{ c.id }}/delete"
+                  class="inline-form"
+                  onsubmit="return confirm('Cluster {{ c.name }} und dessen Cache wirklich löschen?');"
+                >
+                  <button type="submit" class="release">Löschen</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="sub" style="margin-top: 0;">Noch kein Proxmox-Cluster hinterlegt.</p>
+    {% endif %}
+
+    <!-- Neuen PVE-Cluster anlegen -->
+    <form method="post" action="/settings/pve-clusters/add" class="inline" style="margin-bottom: 0;">
+      <input type="text" name="name" placeholder="Name (z. B. PVE-Cluster-01)" required />
+      <input
+        type="url"
+        name="base_url"
+        placeholder="https://192.168.200.250:8006"
+        class="input-target"
+        required
+      />
+      <input
+        type="text"
+        name="api_token_id"
+        placeholder="Token-ID (ws-ipam@pve!ipam-sync)"
+        required
+      />
+      <input
+        type="password"
+        name="api_token_secret"
+        placeholder="API-Token-Secret"
+        autocomplete="off"
+        required
+      />
+      <input
+        type="number"
+        name="timeout_seconds"
+        min="2"
+        max="120"
+        value="10"
+        title="Timeout in Sekunden"
+        style="width: 82px;"
+      />
+      <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-label);">
+        <input type="checkbox" name="verify_ssl" value="1" />
+        SSL prüfen
+      </label>
+      <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-label);">
+        <input type="checkbox" name="enabled" value="1" checked />
+        Aktiv
+      </label>
+      <button type="submit" class="primary">Cluster hinzufügen</button>
+    </form>
+  </section>
+
+  <!-- Modal zum Bearbeiten eines bestehenden PVE-Clusters -->
+  <dialog id="editPveModal" class="dns-modal">
+    <div class="subnet-header modal-header-spaced">
+      <strong id="editPveTitle" class="modal-title">PVE-Cluster bearbeiten</strong>
+      <button type="button" id="closeEditPveTop">✕</button>
+    </div>
+
+    <form id="editPveForm" method="post" action="">
+      <div class="modal-field">
+        <label for="editPveName">Name</label>
+        <input id="editPveName" type="text" name="name" required />
+      </div>
+
+      <div class="modal-field">
+        <label for="editPveBaseUrl">API-URL</label>
+        <input id="editPveBaseUrl" type="url" name="base_url" required />
+      </div>
+
+      <div class="modal-field">
+        <label for="editPveTokenId">Token-ID</label>
+        <input id="editPveTokenId" type="text" name="api_token_id" required />
+      </div>
+
+      <div class="modal-field">
+        <label for="editPveTokenSecret">API-Token-Secret (leer lassen = unverändert)</label>
+        <input
+          id="editPveTokenSecret"
+          type="password"
+          name="api_token_secret"
+          placeholder="Neues Secret nur bei Änderung eintragen"
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="modal-field">
+        <label for="editPveTimeout">Timeout (Sekunden)</label>
+        <input id="editPveTimeout" type="number" name="timeout_seconds" min="2" max="120" value="10" />
+      </div>
+
+      <div class="modal-field">
+        <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input id="editPveVerifySsl" type="checkbox" name="verify_ssl" value="1" />
+          SSL-Zertifikat prüfen
+        </label>
+      </div>
+
+      <div class="modal-field">
+        <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input id="editPveEnabled" type="checkbox" name="enabled" value="1" />
+          Cluster aktiv
+        </label>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="cancelEditPveBtn">Abbrechen</button>
+        <button type="submit" class="primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
 
   <script>
     (function () {
@@ -163,18 +362,60 @@
       const presetSelect = document.getElementById("scan_interval_preset");
       const customBox = document.getElementById("customIntervalBox");
       const secInput = document.getElementById("scan_interval_seconds");
-      if (!presetSelect || !customBox || !secInput) return;
-
-      function syncIntervalUi() {
-        const isCustom = presetSelect.value === "custom";
-        customBox.style.display = isCustom ? "block" : "none";
-        if (!isCustom) {
-          secInput.value = presetSelect.value;
+      if (presetSelect && customBox && secInput) {
+        function syncIntervalUi() {
+          const isCustom = presetSelect.value === "custom";
+          customBox.style.display = isCustom ? "block" : "none";
+          if (!isCustom) {
+            secInput.value = presetSelect.value;
+          }
         }
+
+        presetSelect.addEventListener("change", syncIntervalUi);
+        syncIntervalUi();
       }
 
-      presetSelect.addEventListener("change", syncIntervalUi);
-      syncIntervalUi();
+      // Bearbeiten-Modal für PVE-Cluster
+      const editModal = document.getElementById("editPveModal");
+      const editForm = document.getElementById("editPveForm");
+      const editTitle = document.getElementById("editPveTitle");
+      const closeTop = document.getElementById("closeEditPveTop");
+      const cancelBtn = document.getElementById("cancelEditPveBtn");
+
+      const inpName = document.getElementById("editPveName");
+      const inpUrl = document.getElementById("editPveBaseUrl");
+      const inpTokenId = document.getElementById("editPveTokenId");
+      const inpSecret = document.getElementById("editPveTokenSecret");
+      const inpTimeout = document.getElementById("editPveTimeout");
+      const inpVerifySsl = document.getElementById("editPveVerifySsl");
+      const inpEnabled = document.getElementById("editPveEnabled");
+
+      document.querySelectorAll(".js-edit-pve-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const d = btn.dataset;
+          editForm.action = `/settings/pve-clusters/${d.id}/update`;
+          editTitle.textContent = d.name ? `PVE-Cluster bearbeiten: ${d.name}` : "PVE-Cluster bearbeiten";
+          inpName.value = d.name || "";
+          inpUrl.value = d.baseUrl || "";
+          inpTokenId.value = d.tokenId || "";
+          inpSecret.value = "";
+          inpTimeout.value = d.timeout || "10";
+          inpVerifySsl.checked = d.verifySsl === "1" || d.verifySsl === "true";
+          inpEnabled.checked = d.enabled === "1" || d.enabled === "true";
+
+          if (editModal && typeof editModal.showModal === "function") {
+            editModal.showModal();
+          }
+        });
+      });
+
+      if (closeTop && editModal) closeTop.addEventListener("click", () => editModal.close());
+      if (cancelBtn && editModal) cancelBtn.addEventListener("click", () => editModal.close());
+      if (editModal) {
+        editModal.addEventListener("click", (ev) => {
+          if (ev.target === editModal) editModal.close();
+        });
+      }
     })();
   </script>
 </body>

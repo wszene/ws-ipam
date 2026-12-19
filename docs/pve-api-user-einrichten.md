@@ -30,6 +30,7 @@ Diese Anleitung beschreibt, wie du auf einem **Proxmox VE Cluster** (PVE) einen 
    - **Path:** `/`
    - **User:** `ws-ipam@pve`
    - **Role:** `PVEAuditor`
+   - **Propagate** `Hacken setzten`
 4. Mit **Add** speichern.
 
 *Prüfung:* In der Berechtigungstabelle steht der Eintrag für Pfad `/`, Benutzer `ws-ipam@pve` und Rolle `PVEAuditor`.
@@ -45,6 +46,7 @@ Diese Anleitung beschreibt, wie du auf einem **Proxmox VE Cluster** (PVE) einen 
    - **Privilege Separation:**
      - **Aktiviert (empfohlen, wenn du Berechtigungen feingranular trennen willst):** Du musst dem Token `ws-ipam@pve!ipam-sync` unter **Permissions → Add → API Token Permission** ebenfalls die Rolle `PVEAuditor` auf `/` zuweisen.
      - **Deaktiviert:** Das Token erbt direkt die Leserechte von `ws-ipam@pve`.
+  - **Comment:** `Read-only API for ws-ipam`
 4. Mit **Add** erstellen.
 5. **Secret sofort kopieren und sicher ablegen** – Proxmox zeigt den Token-Secret-Wert nur einmal an.
 
@@ -56,7 +58,7 @@ Mit `curl` lässt sich der lesende Zugriff direkt prüfen (bei Self-Signed-Zerti
 
 ```bash
 curl -k -sS \
-  -H "Authorization: PVEAPIToken=ws-ipam@pve!ipam-sync=<DEIN_SECRET>" \
+  -H 'Authorization: PVEAPIToken=ws-ipam@pve!ipam-sync=<DEIN_SECRET>' \
   "https://<pve-node-ip>:8006/api2/json/version"
 ```
 

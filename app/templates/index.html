@@ -71,6 +71,20 @@
     <div id="selectedDnsHiddenInputs"></div>
     {% endif %}
 
+    <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-label); cursor: pointer;">
+      <input type="checkbox" id="addPveEnabled" name="pve_enabled" value="1" />
+      PVE einbeziehen
+    </label>
+
+    {% if pve_clusters %}
+    <select id="addPveCluster" name="pve_cluster_id" aria-label="PVE-Cluster">
+      <option value="">Alle aktiven PVE-Cluster</option>
+      {% for c in pve_clusters %}
+      <option value="{{ c.id }}">{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+
     <button type="submit" id="addAreaSubmitBtn" class="primary">Bereich hinzufügen</button>
   </form>
 
@@ -139,6 +153,25 @@
         <input id="editVlanCidr" type="text" name="cidr" required />
       </div>
 
+      <div class="modal-field">
+        <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input id="editPveEnabled" type="checkbox" name="pve_enabled" value="1" />
+          PVE einbeziehen (VM/LXC-Cache abgleichen)
+        </label>
+      </div>
+
+      {% if pve_clusters %}
+      <div class="modal-field">
+        <label for="editPveCluster">PVE-Cluster (optional)</label>
+        <select id="editPveCluster" name="pve_cluster_id">
+          <option value="">Alle aktiven PVE-Cluster</option>
+          {% for c in pve_clusters %}
+          <option value="{{ c.id }}">{{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+
       {% if available_dns_servers %}
       <div class="modal-field">
         <label>DNS-Server (optional mehrfach)</label>
@@ -172,6 +205,9 @@
           <span class="sub">
             {% if v.vlan_id %}VLAN {{ v.vlan_id }} &middot; {% endif %}{{ v.cidr }}
             {% if v.vlan_dns_list %}&middot; DNS: {{ v.vlan_dns_list | join(", ") }}{% endif %}
+            {% if v.pve_enabled %}
+              &middot; PVE: {{ v.pve_cluster_name or "Alle Cluster" }}
+            {% endif %}
           </span>
           <span class="sub">
             Last Scan: {{ v.last_scan_display or "noch keiner" }} &middot; Intervall: {{ scan_interval_label or "alle 5 min" }}
@@ -191,6 +227,8 @@
             data-vlan-id="{{ v.vlan_id or '' }}"
             data-cidr="{{ v.cidr }}"
             data-dns="{{ v.vlan_dns_list | join(',') }}"
+            data-pve-enabled="{{ v.pve_enabled or 0 }}"
+            data-pve-cluster-id="{{ v.pve_cluster_id or '' }}"
           >Bearbeiten</button>
           <form method="post" action="/scan/{{ v.id }}" class="inline-form">
             <button type="submit">Scannen</button>
@@ -361,6 +399,8 @@
       const editNameInput = document.getElementById("editVlanName");
       const editTagInput = document.getElementById("editVlanTag");
       const editCidrInput = document.getElementById("editVlanCidr");
+      const editPveEnabledInput = document.getElementById("editPveEnabled");
+      const editPveClusterSelect = document.getElementById("editPveCluster");
       const closeEditTopBtn = document.getElementById("closeEditVlanModalTop");
       const cancelEditBtn = document.getElementById("cancelEditVlanBtn");
       const editDnsBoxes = Array.from(document.querySelectorAll(".js-edit-dns-checkbox"));
@@ -372,6 +412,14 @@
           editNameInput.value = btn.dataset.name || "";
           editTagInput.value = btn.dataset.vlanId || "";
           editCidrInput.value = btn.dataset.cidr || "";
+
+          if (editPveEnabledInput) {
+            editPveEnabledInput.checked =
+              btn.dataset.pveEnabled === "1" || btn.dataset.pveEnabled === "true";
+          }
+          if (editPveClusterSelect) {
+            editPveClusterSelect.value = btn.dataset.pveClusterId || "";
+          }
 
           const activeDns = (btn.dataset.dns || "")
             .split(",")
