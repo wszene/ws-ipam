@@ -15,11 +15,23 @@
   </script>
   <link rel="stylesheet" href="/static/style.css?v=20261218e" />
   <style>
+  .pve-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    margin-bottom: 18px;
+    border: 1px solid var(--border, #333);
+    border-bottom: 2px solid var(--accent, #b91c1c);
+    border-radius: 6px;
+    background: var(--surface-1, #121212);
+  }
   section.subnet-card .pve-table {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     font-size: 13px;
-    table-layout: auto;
+  }
+  section.subnet-card .pve-table tbody tr:last-child td {
+    border-bottom: none;
   }
   section.subnet-card .pve-table thead th {
     position: static !important;
