@@ -15,34 +15,38 @@
   </script>
   <link rel="stylesheet" href="/static/style.css?v=20261218e" />
   <style>
-    .pve-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-    }
-    .pve-table th,
-    .pve-table td {
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--border, #333);
-      text-align: left;
-      vertical-align: middle;
-      height: auto;
-      overflow: visible;
-      position: static;
-    }
-    .pve-table thead th {
-      background: var(--surface-2, #181818);
-      color: var(--text-label, #cbd5e1);
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .pve-table .row-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      align-items: center;
-    }
-  </style>
+  section.subnet-card .pve-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    table-layout: auto;
+  }
+  section.subnet-card .pve-table thead th {
+    position: static !important;
+    top: auto !important;
+    height: auto !important;
+    padding: 10px 12px !important;
+    text-align: left;
+    vertical-align: middle;
+    white-space: nowrap;
+    background: var(--surface-2, #181818);
+    color: var(--text-label, #cbd5e1);
+    border-bottom: 1px solid var(--border, #333);
+  }
+  section.subnet-card .pve-table tbody td {
+    height: auto !important;
+    padding: 10px 12px !important;
+    text-align: left;
+    vertical-align: middle;
+    border-bottom: 1px solid var(--border, #333);
+  }
+  section.subnet-card .pve-table .row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+</style>
 </head>
 <body>
   <!-- Kopfbereich: mittig Titel + Subtitle, rechts Zurück-Link -->
