@@ -23,6 +23,9 @@ MAX_FAIL_COUNT = int(os.getenv("MAX_FAIL_COUNT", "5"))
 MAX_TARGET_HOSTS = 4096
 MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", re.IGNORECASE)
 
+PVE_NOTE_MAX_LINES = int(os.getenv("PVE_NOTE_MAX_LINES", "10"))
+PVE_NOTE_MAX_LEN = int(os.getenv("PVE_NOTE_MAX_LEN", "500"))
+
 _IGNORED_IFACE_PREFIXES = (
     "docker0",
     "br-",
@@ -37,6 +40,7 @@ _IGNORED_IFACE_PREFIXES = (
 _SECRET_VALUE_RE = re.compile(
     r"(?i)\b(pass(wort|word)?|secret|token|api[-_]?key|pwd)\b|-\s*D-load|\S+@\S+\s*-\s*\S+"
 )
+_SEPARATOR_LINE_RE = re.compile(r"^[-=*_~]{3,}$")
 _SOURCE_RANK = {"agent": 3, "lxc_status": 2, "config": 1}
 
 
@@ -136,25 +140,44 @@ def _normalize_mac(value: str | None) -> str:
     return cleaned if MAC_RE.match(cleaned) else ""
 
 
-def _sanitize_pve_note(raw_notes: str | None, max_len: int = 90) -> str:
-    """Extrahiert nur einen kurzen Titel/Hinweis aus PVE-Notizen (ohne Credentials)."""
+def _sanitize_pve_note(
+    raw_notes: str | None,
+    max_lines: int = PVE_NOTE_MAX_LINES,
+    max_len: int = PVE_NOTE_MAX_LEN,
+) -> str:
+    """Bereinigt PVE-Notizen (HTML oder Klartext) zeilenweise ohne Trennlinien und Credentials."""
     if not raw_notes:
         return ""
-    headings = re.findall(r"<h[1-3][^>]*>(.*?)</h[1-3]>", raw_notes, flags=re.I | re.S)
-    candidates = headings if headings else [raw_notes]
 
-    cleaned_items: list[str] = []
-    for item in candidates:
-        txt = unescape(re.sub(r"<[^>]+>", " ", item))
-        txt = " ".join(txt.split()).strip()
-        if not txt or _SECRET_VALUE_RE.search(txt):
+    has_html = bool(re.search(r"<[a-zA-Z][^>]*>", raw_notes))
+    if has_html:
+        headings = re.findall(
+            r"<h[1-3][^>]*>(.*?)</h[1-3]>", raw_notes, flags=re.I | re.S
+        )
+        source_text = "\n".join(headings) if headings else raw_notes
+        normalized = re.sub(r"(?i)<br\s*/?>|</(p|div|li|tr|hr)>", "\n", source_text)
+        normalized = re.sub(r"<[^>]+>", " ", normalized)
+    else:
+        normalized = raw_notes
+
+    normalized = unescape(normalized)
+
+    lines: list[str] = []
+    for raw_line in normalized.splitlines():
+        cleaned = " ".join(raw_line.split()).strip()
+        if not cleaned or _SEPARATOR_LINE_RE.match(cleaned):
             continue
-        if txt not in cleaned_items:
-            cleaned_items.append(txt)
+        if _SECRET_VALUE_RE.search(cleaned):
+            continue
+        if cleaned not in lines:
+            lines.append(cleaned)
+        if len(lines) >= max(1, max_lines):
+            break
 
-    if not cleaned_items:
+    if not lines:
         return ""
-    summary = " / ".join(cleaned_items[:2])
+
+    summary = "\n".join(lines)
     if len(summary) > max_len:
         summary = summary[: max_len - 1].rstrip() + "…"
     return summary
@@ -300,7 +323,7 @@ def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
                 pve_note += f" [{match['tags']}]"
             short_title = _sanitize_pve_note(match["notes"])
             if short_title:
-                pve_note = f"{pve_note} – {short_title}"
+                pve_note = f"{pve_note}\n{short_title}"
 
             is_auto_pve_note = cur_note.startswith(
                 ("PVE LXC ", "PVE QEMU ", "PVE GUEST ")
