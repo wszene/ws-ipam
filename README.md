@@ -67,26 +67,41 @@ if len(hosts) > 65536:
 ## Projektstruktur
 
 ```text
-ws-ipam/
-├── app/
-│   ├── static/
-│   │   └── style.css
-│   ├── templates/
-│   │   ├── index.html
-│   │   ├── login.html
-│   │   ├── settings.html
-│   │   └── vlan_detail.html
-│   ├── __init__.py
-│   ├── database.py
-│   ├── main.py
-│   └── scanner.py
-├── data/
-├── Dockerfile
-├── docker-compose.yaml
-├── requirements.txt
-├── README.md
-├── LICENSE
-└── .gitignore
+\---ws-ipam
+    |   .gitignore
+    |   docker-compose.yaml
+    |   Dockerfile
+    |   LICENSE
+    |   README.md
+    |   requirements.txt
+    +---app
+    |   |   database.py
+    |   |   deps.py
+    |   |   main.py
+    |   |   pve.py
+    |   |   scanner.py
+    |   |   __init__.py
+    |   |
+    |   +---routers
+    |   |       auth.py
+    |   |       scans.py
+    |   |       settings.py
+    |   |       vlans.py
+    |   |       __init__.py
+    |   |
+    |   +---static
+    |   |       style.css
+    |   |
+    |   \---templates
+    |           index.html
+    |           login.html
+    |           settings.html
+    |           vlan_detail.html
+    |
+    +---data
+    \---docs
+            git-und-server-update.md
+            pve-api-user-einrichten.md
 ```
 
 ## Changelog
