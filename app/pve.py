@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
+import sqlite3
 import ssl
 import urllib.error
 import urllib.request
@@ -18,6 +20,18 @@ from app.database import (
 
 MAC_RE = re.compile(r"([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})")
 IPCONFIG_IP_RE = re.compile(r"ip=([0-9a-fA-F:.]+)(?:/\d+)?")
+_IGNORED_IFACE_PREFIXES = (
+    "docker0",
+    "br-",
+    "veth",
+    "lo",
+    "virbr",
+    "tap",
+    "fwbr",
+    "fwpr",
+    "fwln",
+)
+_SOURCE_RANK = {"agent": 3, "lxc_status": 2, "config": 1}
 
 
 class PveApiError(RuntimeError):
@@ -442,3 +456,107 @@ def sync_all_pve_clusters() -> str:
     if err_parts:
         return f"{' | '.join(ok_parts)} – Fehler: {'; '.join(err_parts)}"
     return " | ".join(ok_parts)
+
+
+def attach_pve_metadata(
+    conn: sqlite3.Connection,
+    vlan_cidr: str | None,
+    ips: list[dict[str, Any]],
+    *,
+    cluster_id: int | None = None,
+) -> None:
+    """Hängt PVE-Metadaten (Typ, Name, VMID, Cluster, Node) an die IP-Einträge an."""
+    if not ips:
+        return
+
+    tables = {
+        r["name"]
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+    }
+    if not {"pve_clusters", "pve_guests", "pve_guest_interfaces"}.issubset(tables):
+        return
+
+    network = None
+    cidr_str = (vlan_cidr or "").strip()
+    if cidr_str and "/" in cidr_str:
+        try:
+            network = ipaddress.ip_network(cidr_str, strict=False)
+        except ValueError:
+            network = None
+
+    where_sql = "COALESCE(c.enabled, 1) = 1"
+    params: list[Any] = []
+    if cluster_id is not None:
+        where_sql += " AND c.id = ?"
+        params.append(cluster_id)
+
+    rows = conn.execute(
+        f"""
+        SELECT
+            g.vmid,
+            g.guest_type,
+            g.name AS guest_name,
+            g.node,
+            c.name AS cluster_name,
+            i.interface_name,
+            i.mac_address,
+            i.ip_address,
+            i.source
+        FROM pve_guest_interfaces i
+        JOIN pve_guests g ON g.id = i.guest_id
+        JOIN pve_clusters c ON c.id = g.cluster_id
+        WHERE {where_sql}
+        """,
+        params,
+    ).fetchall()
+
+    if not rows:
+        return
+
+    by_ip: dict[str, tuple[int, sqlite3.Row]] = {}
+    by_mac: dict[str, tuple[int, sqlite3.Row]] = {}
+
+    for r in rows:
+        iface = (r["interface_name"] or "").strip().lower()
+        if iface.startswith(_IGNORED_IFACE_PREFIXES):
+            continue
+
+        rank = _SOURCE_RANK.get((r["source"] or "").strip().lower(), 0)
+        ip_raw = (r["ip_address"] or "").strip()
+        mac_norm = normalize_mac(r["mac_address"])
+
+        valid_ip = ""
+        if ip_raw:
+            try:
+                ip_obj = ipaddress.ip_address(ip_raw)
+                if network is None or ip_obj in network:
+                    valid_ip = str(ip_obj)
+            except ValueError:
+                valid_ip = ""
+
+        if valid_ip:
+            cur = by_ip.get(valid_ip)
+            if cur is None or rank >= cur[0]:
+                by_ip[valid_ip] = (rank, r)
+
+        if mac_norm:
+            cur = by_mac.get(mac_norm)
+            if cur is None or rank >= cur[0]:
+                by_mac[mac_norm] = (rank, r)
+
+    for item in ips:
+        ip_str = (item.get("ip") or "").strip()
+        mac_str = normalize_mac(item.get("mac_address"))
+
+        match_entry = by_ip.get(ip_str) or (by_mac.get(mac_str) if mac_str else None)
+        if not match_entry:
+            continue
+
+        match = match_entry[1]
+        item["pve_guest_type"] = match["guest_type"] or ""
+        item["pve_guest_name"] = match["guest_name"] or ""
+        item["pve_vmid"] = str(match["vmid"]) if match["vmid"] is not None else ""
+        item["pve_cluster_name"] = match["cluster_name"] or ""
+        item["pve_node"] = match["node"] or ""

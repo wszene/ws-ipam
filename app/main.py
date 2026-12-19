@@ -32,11 +32,13 @@ from app.scanner import (
 # Optionales PVE-Modul (app/pve.py)
 try:
     from app.pve import (  # type: ignore[import-not-found]
+        attach_pve_metadata,
         sync_all_pve_clusters,
         sync_pve_cluster,
         test_pve_cluster_connection,
     )
 except ImportError:
+    attach_pve_metadata = None  # type: ignore[assignment]
     sync_all_pve_clusters = None  # type: ignore[assignment]
     sync_pve_cluster = None  # type: ignore[assignment]
     test_pve_cluster_connection = None  # type: ignore[assignment]
@@ -768,25 +770,39 @@ async def vlan_detail(
 
         sql += " ORDER BY id ASC"
         raw_ips = [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+        ips: list[dict[str, Any]] = []
+        for item in raw_ips:
+            auto_dns = (item.get("dns_hostname") or "").strip()
+            manual_dns = (item.get("custom_hostname") or "").strip()
+            display_dns = auto_dns or manual_dns
+            ips.append(
+                {
+                    **item,
+                    "is_static": int(item.get("is_static") or 0),
+                    "auto_dns": auto_dns,
+                    "manual_dns": manual_dns,
+                    "display_dns": display_dns,
+                }
+            )
+
+        vlan_dict = dict(vlan)
+        if callable(attach_pve_metadata):
+            cluster_id = vlan_dict.get("pve_cluster_id")
+            parsed_cluster_id = (
+                int(cluster_id)
+                if cluster_id is not None and str(cluster_id).strip()
+                else None
+            )
+            attach_pve_metadata(
+                conn,
+                vlan_dict.get("cidr"),
+                ips,
+                cluster_id=parsed_cluster_id,
+            )
     finally:
         conn.close()
 
-    ips: list[dict[str, Any]] = []
-    for item in raw_ips:
-        auto_dns = (item.get("dns_hostname") or "").strip()
-        manual_dns = (item.get("custom_hostname") or "").strip()
-        display_dns = auto_dns or manual_dns
-        ips.append(
-            {
-                **item,
-                "is_static": int(item.get("is_static") or 0),
-                "auto_dns": auto_dns,
-                "manual_dns": manual_dns,
-                "display_dns": display_dns,
-            }
-        )
-
-    vlan_dict = dict(vlan)
     effective_dns_list = get_configured_dns_servers(
         vlan_dict.get("dns_servers"),
         default_dns_servers=get_active_default_dns(),
