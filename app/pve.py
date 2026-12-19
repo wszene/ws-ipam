@@ -577,6 +577,14 @@ def attach_pve_metadata(
         other_ips = [ip for ip in all_guest_ips if ip != ip_str]
         iface_count = max(len(guest_ifaces.get(guest_id, set())), len(all_guest_ips))
 
+        other_in_vlan: list[str] = []
+        for oip in other_ips:
+            try:
+                if network is not None and ipaddress.ip_address(oip) in network:
+                    other_in_vlan.append(oip)
+            except ValueError:
+                pass
+
         item["pve_guest_type"] = match["guest_type"] or ""
         item["pve_guest_name"] = match["guest_name"] or ""
         item["pve_vmid"] = str(match["vmid"]) if match["vmid"] is not None else ""
@@ -584,3 +592,4 @@ def attach_pve_metadata(
         item["pve_node"] = match["node"] or ""
         item["pve_interfaces_count"] = iface_count
         item["pve_other_ips"] = ", ".join(other_ips)
+        item["pve_other_ips_in_vlan"] = ", ".join(other_in_vlan)

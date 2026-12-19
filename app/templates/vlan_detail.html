@@ -98,6 +98,7 @@
         <col class="col-static" />
         <col class="col-mac" />
         <col class="col-dns" />
+        <col class="col-other-ips" />
         <col class="col-note" />
         <col class="col-action" />
       </colgroup>
@@ -108,6 +109,7 @@
           <th>Statische IP</th>
           <th>MAC-Adresse</th>
           <th>DNS-Name</th>
+          <th>Weitere IPs</th>
           <th>Notiz</th>
           <th>Aktion</th>
         </tr>
@@ -115,6 +117,7 @@
       <tbody>
         {% for item in ips %}
         {% set row_id = "ip-" ~ (item.ip | replace(".", "-")) %}
+        {% set vlan_label = ("VLAN " ~ vlan.vlan_id) if vlan.vlan_id else ("Bereich " ~ vlan.cidr) %}
         <tr
           id="{{ row_id }}"
           class="{% if focus_ip and focus_ip == item.ip %}highlight-row{% endif %}"
@@ -214,6 +217,17 @@
               <span class="hint-muted">-</span>
             {% endif %}
           </td>
+          <td>
+            {% if item.pve_other_ips %}
+              {% if item.pve_other_ips_in_vlan %}
+                <span class="badge" title="{{ item.pve_other_ips }}">Ja im {{ vlan_label }}</span>
+              {% else %}
+                <span class="badge" title="{{ item.pve_other_ips }}">Ja (extern)</span>
+              {% endif %}
+            {% else %}
+              <span class="hint-muted">Nein</span>
+            {% endif %}
+          </td>
           <td class="note-cell">{{ item.note or "-" }}</td>
           <td>
             <div class="row-actions">
@@ -246,7 +260,7 @@
         </tr>
         {% else %}
         <tr>
-          <td colspan="7" class="sub">Keine IP-Einträge für diesen Filter gefunden.</td>
+          <td colspan="8" class="sub">Keine IP-Einträge für diesen Filter gefunden.</td>
         </tr>
         {% endfor %}
       </tbody>

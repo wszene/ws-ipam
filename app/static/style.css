@@ -79,6 +79,7 @@
 
   /* Detailtabelle – Spaltenbreiten */
   --col-ip: 12%;
+  --col-other-ips: 130px;
   --col-status: 11%;
   --col-static: 8%;
   --col-mac: 14%;
@@ -518,6 +519,9 @@ button.primary:hover:not(:disabled) {
 
 .ip-detail-table col.col-ip {
   width: var(--col-ip);
+}
+.ip-detail-table .col-other-ips {
+  width: var(--col-other-ips);
 }
 .ip-detail-table col.col-status {
   width: var(--col-status);
