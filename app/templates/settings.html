@@ -15,50 +15,93 @@
   </script>
   <link rel="stylesheet" href="/static/style.css?v=20261218e" />
   <style>
-  .pve-table-wrap {
-    width: 100%;
-    overflow-x: auto;
-    margin-bottom: 18px;
-    border: 1px solid var(--border, #333);
-    border-bottom: 2px solid var(--accent, #b91c1c);
-    border-radius: 6px;
-    background: var(--surface-1, #121212);
-  }
-  section.subnet-card .pve-table {
-    width: 100%;
-    border-collapse: separate;
-    border-spacing: 0;
-    font-size: 13px;
-  }
-  section.subnet-card .pve-table tbody tr:last-child td {
-    border-bottom: none;
-  }
-  section.subnet-card .pve-table thead th {
-    position: static !important;
-    top: auto !important;
-    height: auto !important;
-    padding: 10px 12px !important;
-    text-align: left;
-    vertical-align: middle;
-    white-space: nowrap;
-    background: var(--surface-2, #181818);
-    color: var(--text-label, #cbd5e1);
-    border-bottom: 1px solid var(--border, #333);
-  }
-  section.subnet-card .pve-table tbody td {
-    height: auto !important;
-    padding: 10px 12px !important;
-    text-align: left;
-    vertical-align: middle;
-    border-bottom: 1px solid var(--border, #333);
-  }
-  section.subnet-card .pve-table .row-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-  }
-</style>
+    .pve-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin-bottom: 18px;
+      border: 1px solid var(--border, #333);
+      border-bottom: 2px solid var(--accent, #b91c1c);
+      border-radius: 6px;
+      background: var(--surface-1, #121212);
+    }
+    section.subnet-card .pve-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 13px;
+      table-layout: auto;
+    }
+    section.subnet-card .pve-table thead th {
+      position: static !important;
+      top: auto !important;
+      height: auto !important;
+      padding: 10px 12px !important;
+      text-align: left;
+      vertical-align: middle;
+      white-space: nowrap;
+      background: var(--surface-2, #181818);
+      color: var(--text-label, #cbd5e1);
+      border-bottom: 1px solid var(--border, #333);
+    }
+    section.subnet-card .pve-table tbody td {
+      height: auto !important;
+      padding: 10px 12px !important;
+      text-align: left;
+      vertical-align: middle;
+      border-bottom: 1px solid var(--border, #333);
+    }
+    section.subnet-card .pve-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+    section.subnet-card .pve-table .row-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .pve-add-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    .pve-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .pve-field label {
+      font-size: 13px;
+      color: var(--text-label, #cbd5e1);
+    }
+    .pve-field input[type="text"],
+    .pve-field input[type="url"],
+    .pve-field input[type="password"],
+    .pve-field input[type="number"] {
+      width: 100%;
+    }
+    .pve-checks {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      min-height: 36px;
+    }
+    .pve-checks label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text-label, #cbd5e1);
+      cursor: pointer;
+    }
+    .pve-submit-wrap {
+      display: flex;
+      align-items: flex-end;
+    }
+  </style>
 </head>
 <body>
   <!-- Kopfbereich: mittig Titel + Subtitle, rechts Zurück-Link -->
@@ -213,7 +256,7 @@
     </div>
 
     {% if pve_clusters %}
-    <div style="overflow-x: auto; margin-bottom: 18px;">
+    <div class="pve-table-wrap">
       <table class="pve-table">
         <thead>
           <tr>
@@ -288,46 +331,75 @@
     {% endif %}
 
     <!-- Neuen PVE-Cluster anlegen -->
-    <form method="post" action="/settings/pve-clusters/add" class="inline" style="margin-bottom: 0;">
-      <input type="text" name="name" placeholder="Name (z. B. PVE-Cluster-01)" required />
-      <input
-        type="url"
-        name="base_url"
-        placeholder="https://192.168.200.250:8006"
-        class="input-target"
-        required
-      />
-      <input
-        type="text"
-        name="api_token_id"
-        placeholder="Token-ID (ws-ipam@pve!ipam-sync)"
-        required
-      />
-      <input
-        type="password"
-        name="api_token_secret"
-        placeholder="API-Token-Secret"
-        autocomplete="off"
-        required
-      />
-      <input
-        type="number"
-        name="timeout_seconds"
-        min="2"
-        max="120"
-        value="10"
-        title="Timeout in Sekunden"
-        style="width: 82px;"
-      />
-      <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-label);">
-        <input type="checkbox" name="verify_ssl" value="1" />
-        SSL prüfen
-      </label>
-      <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-label);">
-        <input type="checkbox" name="enabled" value="1" checked />
-        Aktiv
-      </label>
-      <button type="submit" class="primary">Cluster hinzufügen</button>
+    <form method="post" action="/settings/pve-clusters/add" class="pve-add-grid">
+      <div class="pve-field">
+        <label for="pveAddName">Cluster-Name</label>
+        <input id="pveAddName" type="text" name="name" placeholder="z. B. WS-PVE01" required />
+      </div>
+
+      <div class="pve-field">
+        <label for="pveAddUrl">API-URL</label>
+        <input
+          id="pveAddUrl"
+          type="url"
+          name="base_url"
+          placeholder="https://192.168.200.250:8006"
+          required
+        />
+      </div>
+
+      <div class="pve-field">
+        <label for="pveAddTokenId">Token-ID</label>
+        <input
+          id="pveAddTokenId"
+          type="text"
+          name="api_token_id"
+          placeholder="ws-ipam@pve!ipam-sync"
+          required
+        />
+      </div>
+
+      <div class="pve-field">
+        <label for="pveAddTokenSecret">API-Token-Secret</label>
+        <input
+          id="pveAddTokenSecret"
+          type="password"
+          name="api_token_secret"
+          placeholder="Secret eintragen"
+          autocomplete="off"
+          required
+        />
+      </div>
+
+      <div class="pve-field">
+        <label for="pveAddTimeout">Timeout (Sekunden)</label>
+        <input
+          id="pveAddTimeout"
+          type="number"
+          name="timeout_seconds"
+          min="2"
+          max="120"
+          value="10"
+        />
+      </div>
+
+      <div class="pve-field">
+        <label>Optionen</label>
+        <div class="pve-checks">
+          <label>
+            <input type="checkbox" name="verify_ssl" value="1" />
+            SSL prüfen
+          </label>
+          <label>
+            <input type="checkbox" name="enabled" value="1" checked />
+            Aktiv
+          </label>
+        </div>
+      </div>
+
+      <div class="pve-submit-wrap">
+        <button type="submit" class="primary">Cluster hinzufügen</button>
+      </div>
     </form>
   </section>
 
