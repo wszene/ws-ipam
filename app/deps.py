@@ -141,7 +141,7 @@ def get_app_subtitle() -> str:
 
 
 def get_scan_interval_seconds() -> int:
-    """Liefert das Hintergrund-Scan-Intervall in Sekunden (begrenzt auf 10..86400)."""
+    """Liefert das globale Hintergrund-Scan-Intervall in Sekunden (10..86400)."""
     fallback = max(10, BACKGROUND_SCAN_INTERVAL)
     raw = get_setting("scan_interval_seconds", str(fallback)).strip()
     try:
@@ -175,7 +175,7 @@ def format_last_scan(raw_iso: str | None) -> str:
 
 
 def get_max_fail_count_setting() -> int:
-    """Liefert die Schwelle für aufeinanderfolgende Scan-Fehler aus den Settings."""
+    """Liefert die globale Schwelle für aufeinanderfolgende Scan-Fehler."""
     fallback = max(1, DEFAULT_MAX_FAIL_COUNT)
     raw = get_setting("max_fail_count", str(fallback)).strip()
     try:
@@ -202,6 +202,29 @@ def parse_bool_flag(raw: str | None) -> int:
     if raw is None:
         return 0
     return 1 if str(raw).strip().lower() in {"1", "true", "on", "yes"} else 0
+
+
+def parse_optional_positive_int(
+    raw: str | None, *, min_val: int, max_val: int, label: str
+) -> int | None:
+    """Wandelt ein optionales VLAN-Override in int um; leer oder 0 = Global."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+    try:
+        val = int(cleaned)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Ungültiger Wert für {label}: {exc}"
+        ) from exc
+    if val == 0:
+        return None
+    if not (min_val <= val <= max_val):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{label} muss 0 (Global) oder zwischen {min_val} und {max_val} liegen.",
+        )
+    return val
 
 
 def parse_optional_pve_cluster_id(raw: str | None) -> int | None:

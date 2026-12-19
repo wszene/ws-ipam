@@ -8,9 +8,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.database import init_db
-from app.deps import get_active_default_dns, get_scan_interval_seconds, logger
+from app.deps import get_active_default_dns, logger
 from app.routers import auth, scans, settings, vlans
-from app.scanner import scan_all_vlans
+from app.scanner import scan_due_vlans
 
 # Optionaler PVE-Sync für den Hintergrund-Loop
 try:
@@ -18,14 +18,16 @@ try:
 except ImportError:
     sync_all_pve_clusters = None  # type: ignore[assignment]
 
+# Kurzer Tick, damit individuelle VLAN-Scan-Intervalle (z. B. VoIP alle 6h) sauber greifen
+BACKGROUND_TICK_SECONDS = 60
+
 
 async def _background_scanner_loop() -> None:
-    """Führt in konfigurierbaren Intervallen Scan- und PVE-Sync-Läufe aus."""
+    """Prüft regelmäßig fällige VLAN-Scans und synchronisiert bei Bedarf PVE."""
     while True:
-        interval = get_scan_interval_seconds()
-        await asyncio.sleep(interval)
+        await asyncio.sleep(BACKGROUND_TICK_SECONDS)
         try:
-            await scan_all_vlans(default_dns_servers=get_active_default_dns())
+            await scan_due_vlans(default_dns_servers=get_active_default_dns())
         except Exception as exc:
             logger.exception("Hintergrund-Scan fehlgeschlagen: %s", exc)
         if callable(sync_all_pve_clusters):

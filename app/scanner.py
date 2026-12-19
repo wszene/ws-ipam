@@ -98,7 +98,7 @@ def get_configured_dns_servers(
 
 
 def get_max_fail_count() -> int:
-    """Liest den Schwellenwert für aufeinanderfolgende Fehlversuche bis 'nicht_erreichbar'."""
+    """Liest den globalen Schwellenwert für aufeinanderfolgende Fehlversuche bis 'nicht_erreichbar'."""
     fallback = max(1, MAX_FAIL_COUNT)
     conn = get_connection()
     try:
@@ -117,13 +117,36 @@ def get_max_fail_count() -> int:
     return max(1, min(100, val))
 
 
+def get_global_scan_interval_seconds() -> int:
+    """Liest das globale Hintergrund-Scan-Intervall in Sekunden aus den Settings."""
+    fallback = max(10, int(os.getenv("BACKGROUND_SCAN_INTERVAL", "300")))
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT value FROM settings WHERE key = 'scan_interval_seconds'"
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if not row or row["value"] is None:
+        return fallback
+    try:
+        val = int(str(row["value"]).strip())
+    except ValueError:
+        return fallback
+    return max(10, min(86400, val))
+
+
+def _vlan_table_columns(conn: Any) -> set[str]:
+    """Liefert die vorhandenen Spaltennamen der Tabelle vlans."""
+    return {row["name"] for row in conn.execute("PRAGMA table_info(vlans)").fetchall()}
+
+
 def _update_vlan_last_scan(vlan_id: int, iso_timestamp: str) -> None:
     """Aktualisiert den last_scan-Zeitstempel eines VLANs (inkl. Spalten-Fallback)."""
     conn = get_connection()
     try:
-        cols = {
-            row["name"] for row in conn.execute("PRAGMA table_info(vlans)").fetchall()
-        }
+        cols = _vlan_table_columns(conn)
         if "last_scan" not in cols:
             conn.execute("ALTER TABLE vlans ADD COLUMN last_scan TEXT")
         conn.execute(
@@ -133,6 +156,36 @@ def _update_vlan_last_scan(vlan_id: int, iso_timestamp: str) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+def _parse_iso_timestamp(raw_iso: str | None) -> datetime | None:
+    """Wandelt einen ISO-Zeitstempel in ein tz-aware UTC-Datetime-Objekt um."""
+    if not raw_iso:
+        return None
+    cleaned = str(raw_iso).strip()
+    if not cleaned:
+        return None
+    try:
+        dt = datetime.fromisoformat(cleaned)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def is_vlan_scan_due(
+    last_scan_iso: str | None,
+    effective_interval_seconds: int,
+    now_utc: datetime | None = None,
+) -> bool:
+    """Prüft, ob ein VLAN anhand seines effektiven Scan-Intervalls für den Hintergrund-Scan fällig ist."""
+    last_dt = _parse_iso_timestamp(last_scan_iso)
+    if last_dt is None:
+        return True
+    current = now_utc or datetime.now(timezone.utc)
+    elapsed = (current - last_dt).total_seconds()
+    return elapsed >= max(10, int(effective_interval_seconds))
 
 
 def _normalize_mac(value: str | None) -> str:
@@ -185,7 +238,7 @@ def _sanitize_pve_note(
 
 def _get_vlan_pve_config(conn: Any, vlan_id: int) -> tuple[bool, int | None, str]:
     """Liest pve_enabled, pve_cluster_id und cidr sicher (auch bei älterem Schema)."""
-    cols = {row["name"] for row in conn.execute("PRAGMA table_info(vlans)").fetchall()}
+    cols = _vlan_table_columns(conn)
     has_enabled = "pve_enabled" in cols
     has_cluster = "pve_cluster_id" in cols
     select_cols = ["cidr"]
@@ -357,10 +410,10 @@ def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
 
 def parse_target_ips(target_spec: str) -> tuple[str, list[str]]:
     """
-        Akzeptiert entweder:
+    Akzeptiert entweder:
     - CIDR-Netz: z. B. '192.168.50.0/24'
     - IP-Bereich: z. B. '192.168.5.10-192.168.5.30' oder '192.168.5.10 - 192.168.5.30'
-        Gibt (normalisierte_bezeichnung, liste_von_ip_strings) zurück.
+    Gibt (normalisierte_bezeichnung, liste_von_ip_strings) zurück.
     """
     cleaned = target_spec.strip()
     if not cleaned:
@@ -391,7 +444,6 @@ def parse_target_ips(target_spec: str) -> tuple[str, list[str]]:
     # Fall 2: CIDR-Netzwerk
     network = ipaddress.ip_network(cleaned, strict=False)
     hosts = [str(ip) for ip in network.hosts()]
-    # Bei /31 oder /32 liefert network.hosts() ggf. keine Hosts -> Netzwerkadresse nutzen
     if not hosts:
         hosts = [str(network.network_address)]
     if len(hosts) > MAX_TARGET_HOSTS:
@@ -456,7 +508,6 @@ def _query_ptr_udp(ip_str: str, dns_server: str, timeout: float = 1.0) -> str:
     """Sendet eine einzelne UDP-PTR-Anfrage an den angegebenen DNS-Server."""
     qname = ipaddress.ip_address(ip_str).reverse_pointer
     txid = random.randint(0, 0xFFFF)
-    # Standard-Query mit Recursion Desired (0x0100), 1 Frage, Record-Typ 12 (PTR), Klasse 1 (IN)
     header = struct.pack("!HHHHHH", txid, 0x0100, 1, 0, 0, 0)
     question = _encode_dns_name(qname) + struct.pack("!HH", 12, 1)
     packet = header + question
@@ -583,17 +634,31 @@ async def _ping_one(ip_str: str, sem: asyncio.Semaphore) -> tuple[str, bool]:
 
 
 async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) -> None:
-    """Scant alle IPs eines VLANs per ICMP, ergänzt PTR/MAC/PVE und aktualisiert Status & Zähler."""
+    """Scant alle IPs eines VLANs per ICMP, ergänzt PTR/MAC/PVE und nutzt den VLAN-Fail-Limit."""
+    global_max_fails = get_max_fail_count()
+
     conn = get_connection()
     try:
+        cols = _vlan_table_columns(conn)
+        has_fail_override = "max_fail_count" in cols
+        select_cols = ["id", "cidr", "dns_servers"]
+        if has_fail_override:
+            select_cols.append("max_fail_count")
         vlan = conn.execute(
-            "SELECT id, cidr, dns_servers FROM vlans WHERE id = ?", (vlan_id,)
+            f"SELECT {', '.join(select_cols)} FROM vlans WHERE id = ?",
+            (vlan_id,),
         ).fetchone()
     finally:
         conn.close()
 
     if not vlan:
         return
+
+    vlan_fail_override = vlan["max_fail_count"] if has_fail_override else None
+    if vlan_fail_override is not None and int(vlan_fail_override) > 0:
+        active_max_fail_count = max(1, min(100, int(vlan_fail_override)))
+    else:
+        active_max_fail_count = global_max_fails
 
     ensure_subnet_ips(vlan["id"], vlan["cidr"])
 
@@ -624,7 +689,6 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
     dns_servers = get_configured_dns_servers(
         vlan["dns_servers"], default_dns_servers=default_dns_servers
     )
-    active_max_fail_count = get_max_fail_count()
 
     for row in rows:
         ip_str = row["ip"]
@@ -638,7 +702,6 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
         mac_val = detected_mac or (row["mac_address"] or "")
         last_seen_val = now_iso if alive else row.get("last_seen")
 
-        # Status-Übergänge: Treffer setzt auf 'belegt', Ausfälle erhöhen fail_count bis zum Limit
         if alive:
             new_status = "belegt"
             new_fail_count = 0
@@ -681,7 +744,7 @@ async def scan_vlan(vlan_id: int, default_dns_servers: list[str] | None = None) 
 
 
 async def scan_all_vlans(default_dns_servers: list[str] | None = None) -> None:
-    """Führt scan_vlan nacheinander für alle in der Datenbank angelegten VLANs aus."""
+    """Führt scan_vlan nacheinander für alle VLANs aus (manuell / Gesamtlauf)."""
     resolved_defaults = get_default_dns_servers(default_dns_servers)
     conn = get_connection()
     try:
@@ -691,3 +754,44 @@ async def scan_all_vlans(default_dns_servers: list[str] | None = None) -> None:
 
     for v in vlans:
         await scan_vlan(v["id"], default_dns_servers=resolved_defaults)
+
+
+async def scan_due_vlans(default_dns_servers: list[str] | None = None) -> int:
+    """Scannt im Hintergrund nur VLANs, deren effektives Scan-Intervall abgelaufen ist."""
+    resolved_defaults = get_default_dns_servers(default_dns_servers)
+    global_interval = get_global_scan_interval_seconds()
+    now_utc = datetime.now(timezone.utc)
+
+    conn = get_connection()
+    try:
+        cols = _vlan_table_columns(conn)
+        has_interval = "scan_interval_seconds" in cols
+        has_last_scan = "last_scan" in cols
+        select_cols = ["id"]
+        if has_interval:
+            select_cols.append("scan_interval_seconds")
+        if has_last_scan:
+            select_cols.append("last_scan")
+        vlans = [
+            dict(r)
+            for r in conn.execute(
+                f"SELECT {', '.join(select_cols)} FROM vlans ORDER BY id"
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+    scanned_count = 0
+    for v in vlans:
+        override_sec = v.get("scan_interval_seconds") if has_interval else None
+        if override_sec is not None and int(override_sec) > 0:
+            effective_interval = max(10, min(86400, int(override_sec)))
+        else:
+            effective_interval = global_interval
+
+        last_scan_iso = v.get("last_scan") if has_last_scan else None
+        if is_vlan_scan_due(last_scan_iso, effective_interval, now_utc=now_utc):
+            await scan_vlan(v["id"], default_dns_servers=resolved_defaults)
+            scanned_count += 1
+
+    return scanned_count

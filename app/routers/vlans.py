@@ -18,6 +18,7 @@ from app.deps import (
     get_available_dns_options,
     get_scan_interval_seconds,
     parse_bool_flag,
+    parse_optional_positive_int,
     parse_optional_pve_cluster_id,
     require_auth,
 )
@@ -47,7 +48,7 @@ async def index(
     scan_error: int = Query(default=0),
     scan_msg: str = Query(default=""),
 ) -> Any:
-    """Lädt alle VLANs samt IP-Kacheln, Statuszählern und Scan-Meldungen."""
+    """Lädt alle VLANs samt IP-Kacheln, Statuszählern, Overrides und Scan-Meldungen."""
     redirect = require_auth(request)
     if redirect:
         return redirect
@@ -116,6 +117,8 @@ async def index(
         v_ips = ips_by_vlan.get(v["id"], [])
         pve_enabled = int(v.get("pve_enabled") or 0)
         pve_cluster_id = v.get("pve_cluster_id")
+        raw_interval = v.get("scan_interval_seconds")
+        raw_fails = v.get("max_fail_count")
         vlans.append(
             {
                 **v,
@@ -124,6 +127,16 @@ async def index(
                 "pve_cluster_name": (
                     pve_cluster_names.get(int(pve_cluster_id))
                     if pve_cluster_id is not None
+                    else None
+                ),
+                "scan_interval_seconds": (
+                    int(raw_interval)
+                    if raw_interval is not None and int(raw_interval) > 0
+                    else None
+                ),
+                "max_fail_count": (
+                    int(raw_fails)
+                    if raw_fails is not None and int(raw_fails) > 0
                     else None
                 ),
                 "vlan_dns_list": parse_dns_list(v.get("dns_servers")),
@@ -169,6 +182,8 @@ async def add_vlan(
     dns_servers: list[str] = Form(default=[]),
     pve_enabled: str = Form(default=""),
     pve_cluster_id: str = Form(default=""),
+    scan_interval_seconds: str = Form(default=""),
+    max_fail_count: str = Form(default=""),
 ) -> RedirectResponse:
     """Legt einen neuen VLAN-/IP-Bereich an, erzeugt die IPs und startet einen Initialscan."""
     redirect = require_auth(request)
@@ -192,13 +207,22 @@ async def add_vlan(
     selected_dns = ", ".join(parse_dns_list(",".join(dns_servers)))
     pve_flag = parse_bool_flag(pve_enabled)
     parsed_cluster_id = parse_optional_pve_cluster_id(pve_cluster_id)
+    interval_override = parse_optional_positive_int(
+        scan_interval_seconds, min_val=60, max_val=86400, label="Scan-Intervall"
+    )
+    fail_override = parse_optional_positive_int(
+        max_fail_count, min_val=1, max_val=100, label="Fehlversuche"
+    )
 
     conn = get_connection()
     try:
         cur = conn.execute(
             """
-            INSERT INTO vlans (name, vlan_id, cidr, dns_servers, pve_enabled, pve_cluster_id)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO vlans (
+                name, vlan_id, cidr, dns_servers, pve_enabled, pve_cluster_id,
+                scan_interval_seconds, max_fail_count
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 clean_name,
@@ -207,6 +231,8 @@ async def add_vlan(
                 selected_dns,
                 pve_flag,
                 parsed_cluster_id,
+                interval_override,
+                fail_override,
             ),
         )
         conn.commit()
@@ -254,8 +280,10 @@ async def update_vlan(
     dns_servers: list[str] = Form(default=[]),
     pve_enabled: str = Form(default=""),
     pve_cluster_id: str = Form(default=""),
+    scan_interval_seconds: str = Form(default=""),
+    max_fail_count: str = Form(default=""),
 ) -> RedirectResponse:
-    """Aktualisiert ein VLAN und resynchronisiert IPs/Scan bei geändertem CIDR."""
+    """Aktualisiert ein VLAN inklusive optionaler Scan- und Fehlversuchs-Overrides."""
     redirect = require_auth(request)
     if redirect:
         return redirect
@@ -289,6 +317,12 @@ async def update_vlan(
     selected_dns = ", ".join(parse_dns_list(",".join(dns_servers)))
     pve_flag = parse_bool_flag(pve_enabled)
     parsed_cluster_id = parse_optional_pve_cluster_id(pve_cluster_id)
+    interval_override = parse_optional_positive_int(
+        scan_interval_seconds, min_val=60, max_val=86400, label="Scan-Intervall"
+    )
+    fail_override = parse_optional_positive_int(
+        max_fail_count, min_val=1, max_val=100, label="Fehlversuche"
+    )
 
     conn = get_connection()
     try:
@@ -303,7 +337,8 @@ async def update_vlan(
             """
             UPDATE vlans
             SET name = ?, vlan_id = ?, cidr = ?, dns_servers = ?,
-                pve_enabled = ?, pve_cluster_id = ?
+                pve_enabled = ?, pve_cluster_id = ?,
+                scan_interval_seconds = ?, max_fail_count = ?
             WHERE id = ?
             """,
             (
@@ -313,6 +348,8 @@ async def update_vlan(
                 selected_dns,
                 pve_flag,
                 parsed_cluster_id,
+                interval_override,
+                fail_override,
                 vlan_id,
             ),
         )

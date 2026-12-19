@@ -44,6 +44,7 @@ def init_db() -> None:
     cur = conn.cursor()
 
     # Tabelle für VLANs bzw. überwachte IP-Bereiche
+    # scan_interval_seconds / max_fail_count: NULL/0 = globalen Standard aus settings nutzen
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS vlans (
@@ -53,13 +54,19 @@ def init_db() -> None:
             cidr TEXT NOT NULL,
             dns_servers TEXT NOT NULL DEFAULT '',
             pve_enabled INTEGER NOT NULL DEFAULT 0,
-            pve_cluster_id INTEGER
+            pve_cluster_id INTEGER,
+            scan_interval_seconds INTEGER,
+            max_fail_count INTEGER,
+            last_scan TEXT
         )
         """
     )
     _ensure_column(conn, "vlans", "dns_servers", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "vlans", "pve_enabled", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "vlans", "pve_cluster_id", "INTEGER")
+    _ensure_column(conn, "vlans", "scan_interval_seconds", "INTEGER")
+    _ensure_column(conn, "vlans", "max_fail_count", "INTEGER")
+    _ensure_column(conn, "vlans", "last_scan", "TEXT")
 
     # Tabelle für einzelne IP-Adressen, Scan-Status, DNS, MAC und Verkabelungsdaten
     cur.execute(
@@ -164,11 +171,17 @@ def init_db() -> None:
         """
     )
 
-    # Indexe für schnellen Abgleich beim IP-Scan und bei Multi-NIC-Auswertungen
+    # Indexe für schnellen Abgleich beim IP-Scan, Scheduler und bei Multi-NIC-Auswertungen
     cur.execute(
         """
         CREATE INDEX IF NOT EXISTS idx_vlans_pve_cluster
         ON vlans (pve_cluster_id)
+        """
+    )
+    cur.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_vlans_last_scan
+        ON vlans (last_scan)
         """
     )
     cur.execute(

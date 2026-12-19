@@ -50,7 +50,7 @@
     </div>
   </div>
 
-  <!-- Formular zum Anlegen eines neuen VLANs / IP-Bereichs -->
+  <!-- Formular zum Anlegen eines neuen VLANs / IP-Bereichs inkl. optionaler Scan-Overrides -->
   <form id="addAreaForm" method="post" action="/vlans/add" class="inline">
     <div>
       <a href="/" class="subnet-title">{{ app_title or "ws-ipam" }}</a>
@@ -64,6 +64,22 @@
       placeholder="CIDR oder Bereich (z. B. 192.168.5.10-192.168.5.30)"
       class="input-target"
       required
+    />
+    <input
+      type="number"
+      name="scan_interval_seconds"
+      min="0"
+      max="86400"
+      placeholder="Scan-Intervall s (0=Global)"
+      title="Leer oder 0 = globales Intervall aus Settings (z. B. 21600 für 6h)"
+    />
+    <input
+      type="number"
+      name="max_fail_count"
+      min="0"
+      max="100"
+      placeholder="Fehlversuche (0=Global)"
+      title="Leer oder 0 = globales Limit bis 'nicht erreichbar'"
     />
 
     {% if available_dns_servers %}
@@ -175,6 +191,30 @@
       </div>
 
       <div class="modal-field">
+        <label for="editScanInterval">Scan-Intervall in Sekunden (optional, 0 = Global)</label>
+        <input
+          id="editScanInterval"
+          type="number"
+          name="scan_interval_seconds"
+          min="0"
+          max="86400"
+          placeholder="z. B. 21600 für 6h"
+        />
+      </div>
+
+      <div class="modal-field">
+        <label for="editMaxFailCount">Fehlversuche bis „nicht erreichbar“ (optional, 0 = Global)</label>
+        <input
+          id="editMaxFailCount"
+          type="number"
+          name="max_fail_count"
+          min="0"
+          max="100"
+          placeholder="z. B. 10"
+        />
+      </div>
+
+      <div class="modal-field">
         <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
           <input id="editPveEnabled" type="checkbox" name="pve_enabled" value="1" />
           PVE einbeziehen (VM/LXC-Cache abgleichen)
@@ -231,7 +271,9 @@
             {% endif %}
           </span>
           <span class="sub">
-            Last Scan: {{ v.last_scan_display or "noch keiner" }} &middot; Intervall: {{ scan_interval_label or "alle 5 min" }}
+            Last Scan: {{ v.last_scan_display or "noch keiner" }} &middot;
+            Intervall: {% if v.scan_interval_seconds %}alle {{ v.scan_interval_seconds }} s (Bereich){% else %}{{ scan_interval_label or "alle 5 min" }}{% endif %}
+            {% if v.max_fail_count %}&middot; Max-Fehlversuche: {{ v.max_fail_count }}{% endif %}
           </span>
         </div>
 
@@ -250,6 +292,8 @@
             data-dns="{{ v.vlan_dns_list | join(',') }}"
             data-pve-enabled="{{ v.pve_enabled or 0 }}"
             data-pve-cluster-id="{{ v.pve_cluster_id or '' }}"
+            data-scan-interval="{{ v.scan_interval_seconds or '' }}"
+            data-max-fail-count="{{ v.max_fail_count or '' }}"
           >Bearbeiten</button>
           <form method="post" action="/scan/{{ v.id }}" class="inline-form js-vlan-scan-form" data-vlan-name="{{ v.name }}">
             <button type="submit">Scannen</button>
@@ -503,12 +547,14 @@
         });
       }
 
-      // Bearbeiten-Modal für bestehende VLANs
+      // Bearbeiten-Modal für bestehende VLANs (inkl. Scan-Intervall & Fehlversuche)
       const editModal = document.getElementById("editVlanModal");
       const editForm = document.getElementById("editVlanForm");
       const editNameInput = document.getElementById("editVlanName");
       const editTagInput = document.getElementById("editVlanTag");
       const editCidrInput = document.getElementById("editVlanCidr");
+      const editScanIntervalInput = document.getElementById("editScanInterval");
+      const editMaxFailCountInput = document.getElementById("editMaxFailCount");
       const editPveEnabledInput = document.getElementById("editPveEnabled");
       const editPveClusterSelect = document.getElementById("editPveCluster");
       const closeEditTopBtn = document.getElementById("closeEditVlanModalTop");
@@ -523,6 +569,12 @@
           editTagInput.value = btn.dataset.vlanId || "";
           editCidrInput.value = btn.dataset.cidr || "";
 
+          if (editScanIntervalInput) {
+            editScanIntervalInput.value = btn.dataset.scanInterval || "";
+          }
+          if (editMaxFailCountInput) {
+            editMaxFailCountInput.value = btn.dataset.maxFailCount || "";
+          }
           if (editPveEnabledInput) {
             editPveEnabledInput.checked =
               btn.dataset.pveEnabled === "1" || btn.dataset.pveEnabled === "true";
