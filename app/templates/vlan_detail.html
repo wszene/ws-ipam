@@ -48,16 +48,18 @@
       </div>
     </div>
 
-    <!-- Erfolgsmeldung nach dem Scannen, Speichern oder Kopieren -->
+    <!-- Status-, Abschluss- oder Fehlermeldung nach Scan, Speichern oder Kopieren -->
     <div
       id="saveSuccessBanner"
       role="status"
       aria-live="polite"
-      class="notice-success"
-      {% if not saved and not scanned %}hidden{% endif %}
+      class="{% if scan_error %}notice-error{% else %}notice-success{% endif %}"
+      {% if not saved and not scanned and not scan_error %}hidden{% endif %}
     >
       <span id="saveSuccessText">
-        {% if scanned %}
+        {% if scan_error %}
+          {{ scan_msg or "Scan fehlgeschlagen – Details im Container-Log prüfen." }}
+        {% elif scanned %}
           Scan für {{ vlan.name }} abgeschlossen.
         {% elif saved_ip %}
           Änderungen für {{ saved_ip }} erfolgreich gespeichert.
@@ -411,13 +413,13 @@
         clearTimeout(toast._hideTimer);
         toast._hideTimer = setTimeout(() => {
           toast.classList.remove("is-visible");
-        }, 2200);
+        }, isError ? 4500 : 2200);
       }
 
       const saveBanner = document.getElementById("saveSuccessBanner");
       const saveText = document.getElementById("saveSuccessText");
 
-      // Scan-Feedback für "Jetzt scannen" und Bereinigung von ?scanned=1
+      // Scan-Feedback für "Jetzt scannen" und Bereinigung von ?scanned= / ?scan_error=
       document.querySelectorAll(".js-vlan-scan-form").forEach((form) => {
         form.addEventListener("submit", () => {
           const btn = form.querySelector('button[type="submit"]');
@@ -430,14 +432,29 @@
             saveText.textContent = msg;
           }
           if (saveBanner) {
+            saveBanner.className = "notice-info";
             saveBanner.hidden = false;
           }
           showCopyToast(msg, false);
         });
       });
 
-      if (window.location.search.includes("scanned=")) {
-        const cleanUrl = window.location.pathname + window.location.hash;
+      if (/[?&](scanned|scan_error|scan_msg)=/.test(window.location.search)) {
+        const url = new URL(window.location.href);
+        const scanErr = url.searchParams.get("scan_error");
+        const scanMsg = url.searchParams.get("scan_msg");
+        if (scanErr === "1") {
+          const errText = scanMsg || "Scan fehlgeschlagen – Details im Container-Log prüfen.";
+          if (saveText) saveText.textContent = errText;
+          if (saveBanner) {
+            saveBanner.className = "notice-error";
+            saveBanner.hidden = false;
+          }
+          showCopyToast(errText, true);
+        }
+        ["scanned", "scan_error", "scan_msg"].forEach((k) => url.searchParams.delete(k));
+        const nextSearch = url.searchParams.toString();
+        const cleanUrl = url.pathname + (nextSearch ? `?${nextSearch}` : "") + url.hash;
         window.history.replaceState({}, "", cleanUrl);
       }
 
@@ -701,6 +718,7 @@
               : "Änderungen erfolgreich gespeichert.";
           }
           if (saveBanner) {
+            saveBanner.className = "notice-success";
             saveBanner.hidden = false;
           }
           if (editModal && typeof editModal.close === "function" && editModal.open) {
@@ -735,6 +753,7 @@
               saveText.textContent = msg;
             }
             if (saveBanner) {
+              saveBanner.className = "notice-success";
               saveBanner.hidden = false;
             }
             showCopyToast(msg, false);
@@ -744,6 +763,7 @@
               saveText.textContent = errMsg;
             }
             if (saveBanner) {
+              saveBanner.className = "notice-error";
               saveBanner.hidden = false;
             }
             showCopyToast(errMsg, true);

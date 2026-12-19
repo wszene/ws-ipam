@@ -105,16 +105,18 @@
     </span>
   </div>
 
-  <!-- Status- und Abschlussmeldung für Scans ("Alle Netze scannen" / "Scannen") -->
+  <!-- Status-, Abschluss- oder Fehlermeldung für Scans ("Alle Netze scannen" / "Scannen") -->
   <div
     id="scanFeedbackBanner"
     role="status"
     aria-live="polite"
-    class="notice-success"
-    {% if not scanned %}hidden{% endif %}
+    class="{% if scan_error %}notice-error{% else %}notice-success{% endif %}"
+    {% if not scanned and not scan_error %}hidden{% endif %}
   >
     <span id="scanFeedbackText">
-      {% if scanned == "all" %}
+      {% if scan_error %}
+        {{ scan_msg or "Scan fehlgeschlagen – Details im Container-Log prüfen." }}
+      {% elif scanned == "all" %}
         Scan für alle Netze abgeschlossen.
       {% elif scanned == "vlan" and scanned_vlan %}
         Scan für VLAN-Eintrag #{{ scanned_vlan }} abgeschlossen.
@@ -328,7 +330,7 @@
         applyTheme(ev.newValue || "");
       });
 
-      // Toast-Benachrichtigung für Scan-Start und Abschluss
+      // Toast-Benachrichtigung für Scan-Start, Abschluss und Fehler
       function showScanToast(message, isError) {
         let toast = document.getElementById("copyToast");
         if (!toast) {
@@ -346,21 +348,21 @@
         clearTimeout(toast._hideTimer);
         toast._hideTimer = setTimeout(() => {
           toast.classList.remove("is-visible");
-        }, 2800);
+        }, isError ? 4500 : 2800);
       }
 
       const scanBanner = document.getElementById("scanFeedbackBanner");
       const scanText = document.getElementById("scanFeedbackText");
 
-      function showScanStatus(message) {
+      function showScanStatus(message, isError = false) {
         if (scanText) {
           scanText.textContent = message;
         }
         if (scanBanner) {
-          scanBanner.className = "notice-info";
+          scanBanner.className = isError ? "notice-error" : "notice-info";
           scanBanner.hidden = false;
         }
-        showScanToast(message, false);
+        showScanToast(message, isError);
       }
 
       // Feedback beim Anlegen und Scannen eines neuen Bereichs
@@ -393,7 +395,7 @@
             btn.disabled = true;
             btn.textContent = "Scan läuft...";
           }
-          showScanStatus("Alle Netze werden gescannt – Seite wird danach neu geladen...");
+          showScanStatus("Alle Netze werden gescannt – Seite wird danach neu geladen...", false);
         });
       });
 
@@ -409,24 +411,31 @@
           const msg = vlanName
             ? `Bereich „${vlanName}“ wird gescannt – Seite wird danach neu geladen...`
             : "Bereich wird gescannt – Seite wird danach neu geladen...";
-          showScanStatus(msg);
+          showScanStatus(msg, false);
         });
       });
 
-      // Nach dem Reload mit ?scanned=... Abschluss-Toast anzeigen und URL bereinigen
-      if (/[?&](scanned|added)=/.test(window.location.search)) {
+      // Nach dem Reload Abschluss- oder Fehler-Status anzeigen und URL bereinigen
+      if (/[?&](scanned|added|scan_error|scan_msg)=/.test(window.location.search)) {
         const url = new URL(window.location.href);
+        const scanErr = url.searchParams.get("scan_error");
+        const scanMsg = url.searchParams.get("scan_msg");
         const scannedParam = url.searchParams.get("scanned");
         const scannedVlan = url.searchParams.get("scanned_vlan");
-        if (scannedParam === "all") {
+
+        if (scanErr === "1") {
+          const errText = scanMsg || "Scan fehlgeschlagen – Details im Container-Log prüfen.";
+          showScanStatus(errText, true);
+        } else if (scannedParam === "all") {
           showScanToast("Scan für alle Netze abgeschlossen – Seite neu geladen.", false);
         } else if (scannedParam === "vlan") {
           const label = scannedVlan ? `VLAN #${scannedVlan}` : "Bereich";
           showScanToast(`Scan für ${label} abgeschlossen – Seite neu geladen.`, false);
         }
-        url.searchParams.delete("scanned");
-        url.searchParams.delete("scanned_vlan");
-        url.searchParams.delete("added");
+
+        ["scanned", "scanned_vlan", "added", "scan_error", "scan_msg"].forEach((k) =>
+          url.searchParams.delete(k)
+        );
         const nextSearch = url.searchParams.toString();
         const cleanUrl = url.pathname + (nextSearch ? `?${nextSearch}` : "") + url.hash;
         window.history.replaceState({}, "", cleanUrl);

@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request
@@ -42,6 +43,8 @@ except ImportError:
     sync_all_pve_clusters = None  # type: ignore[assignment]
     sync_pve_cluster = None  # type: ignore[assignment]
     test_pve_cluster_connection = None  # type: ignore[assignment]
+
+logger = logging.getLogger("ws_ipam")
 
 # Standardwerte und Konstanten für Scanner, Zeitzone und Authentifizierung
 BACKGROUND_SCAN_INTERVAL = int(os.getenv("BACKGROUND_SCAN_INTERVAL", "300"))
@@ -279,6 +282,44 @@ def _append_saved_params(target_url: str, saved_ip: str) -> str:
     )
 
 
+def _append_scan_redirect_params(
+    target_url: str,
+    *,
+    scanned: str = "",
+    scanned_vlan: int | None = None,
+    scan_error: bool = False,
+    scan_msg: str = "",
+) -> str:
+    """Setzt Scan-Statusparameter sauber ohne Verlust bestehender Query-Parameter."""
+    parts = urlsplit(target_url)
+    query_items = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if k
+        not in {
+            "scanned",
+            "scanned_vlan",
+            "scan_error",
+            "scan_msg",
+            "saved",
+            "saved_ip",
+        }
+    ]
+    if scan_error:
+        query_items.append(("scan_error", "1"))
+        if scan_msg:
+            query_items.append(("scan_msg", scan_msg[:220]))
+    else:
+        if scanned:
+            query_items.append(("scanned", scanned))
+        if scanned_vlan is not None:
+            query_items.append(("scanned_vlan", str(scanned_vlan)))
+    new_query = urlencode(query_items)
+    return urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, new_query, parts.fragment)
+    )
+
+
 # --- Hintergrund-Scanner & App-Lebenszyklus ---
 
 
@@ -290,12 +331,12 @@ async def _background_scanner_loop() -> None:
         try:
             await scan_all_vlans(default_dns_servers=get_active_default_dns())
         except Exception as exc:
-            print(f"[Scanner-Fehler] Hintergrund-Scan fehlgeschlagen: {exc}")
+            logger.exception("Hintergrund-Scan fehlgeschlagen: %s", exc)
         if callable(sync_all_pve_clusters):
             try:
                 await asyncio.to_thread(sync_all_pve_clusters)
             except Exception as exc:
-                print(f"[PVE-Sync-Fehler] Hintergrund-Sync fehlgeschlagen: {exc}")
+                logger.exception("PVE-Hintergrund-Sync fehlgeschlagen: %s", exc)
 
 
 @asynccontextmanager
@@ -393,6 +434,8 @@ async def index(
     added: int = Query(default=0),
     scanned: str = Query(default=""),
     scanned_vlan: int | None = Query(default=None),
+    scan_error: int = Query(default=0),
+    scan_msg: str = Query(default=""),
 ) -> Any:
     """Lädt alle VLANs samt IP-Kacheln und Statuszählern für die Startseite."""
     redirect = _require_auth(request)
@@ -504,6 +547,8 @@ async def index(
             "added": bool(added),
             "scanned": scanned.strip(),
             "scanned_vlan": scanned_vlan,
+            "scan_error": bool(scan_error),
+            "scan_msg": unquote(scan_msg).strip(),
         },
     )
 
@@ -680,7 +725,7 @@ async def update_vlan(
 
 @app.post("/scan/{vlan_id}")
 async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
-    """Startet einen sofortigen Scan für ein einzelnes VLAN."""
+    """Startet einen sofortigen Scan für ein einzelnes VLAN mit Fehlerbehandlung."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
@@ -696,27 +741,50 @@ async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
     if not existing:
         raise HTTPException(status_code=404, detail="VLAN nicht gefunden.")
 
-    await scan_vlan(vlan_id, default_dns_servers=get_active_default_dns())
     referer = request.headers.get("referer")
-    if referer and f"/vlan/{vlan_id}" in referer:
-        return RedirectResponse(
-            url=f"/vlan/{vlan_id}?scanned=1", status_code=status.HTTP_303_SEE_OTHER
+    on_detail = bool(referer and f"/vlan/{vlan_id}" in referer)
+
+    try:
+        await scan_vlan(vlan_id, default_dns_servers=get_active_default_dns())
+    except Exception as exc:
+        logger.exception("Scan für VLAN %s fehlgeschlagen", vlan_id)
+        err_text = f"Scan für VLAN #{vlan_id} fehlgeschlagen: {exc}"
+        target = _append_scan_redirect_params(
+            f"/vlan/{vlan_id}" if on_detail else "/",
+            scan_error=True,
+            scan_msg=err_text,
         )
-    return RedirectResponse(
-        url=f"/?scanned=vlan&scanned_vlan={vlan_id}",
-        status_code=status.HTTP_303_SEE_OTHER,
-    )
+        return RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
+
+    if on_detail:
+        target = _append_scan_redirect_params(f"/vlan/{vlan_id}", scanned="1")
+    else:
+        target = _append_scan_redirect_params("/", scanned="vlan", scanned_vlan=vlan_id)
+    return RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
 
 
 @app.post("/scan-all")
 async def trigger_scan_all(request: Request) -> RedirectResponse:
-    """Startet einen Scan über alle konfigurierten VLANs/Subnetze."""
+    """Startet einen Scan über alle konfigurierten VLANs/Subnetze mit Fehlerbehandlung."""
     redirect = _require_auth(request)
     if redirect:
         return redirect
 
-    await scan_all_vlans(default_dns_servers=get_active_default_dns())
-    return RedirectResponse(url="/?scanned=all", status_code=status.HTTP_303_SEE_OTHER)
+    try:
+        await scan_all_vlans(default_dns_servers=get_active_default_dns())
+    except Exception as exc:
+        logger.exception("Scan über alle Netze fehlgeschlagen")
+        target = _append_scan_redirect_params(
+            "/",
+            scan_error=True,
+            scan_msg=f"Scan über alle Netze fehlgeschlagen: {exc}",
+        )
+        return RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
+
+    return RedirectResponse(
+        url=_append_scan_redirect_params("/", scanned="all"),
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
 
 
 # --- VLAN-Detailansicht & IP-Aktionen ---
@@ -733,6 +801,8 @@ async def vlan_detail(
     saved: int = Query(default=0),
     saved_ip: str = Query(default=""),
     scanned: int = Query(default=0),
+    scan_error: int = Query(default=0),
+    scan_msg: str = Query(default=""),
 ) -> Any:
     """Zeigt die gefilterte IP-Tabelle und Host-Details eines VLANs an."""
     redirect = _require_auth(request)
@@ -836,6 +906,8 @@ async def vlan_detail(
             "saved": bool(saved),
             "saved_ip": saved_ip.strip(),
             "scanned": bool(scanned),
+            "scan_error": bool(scan_error),
+            "scan_msg": unquote(scan_msg).strip(),
         },
     )
 
