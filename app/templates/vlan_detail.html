@@ -26,7 +26,7 @@
     <div class="subnet-actions">
       <a href="/" class="btn-link">Übersicht</a>
       <a href="/settings" class="btn-link">Settings</a>
-      <form method="post" action="/scan/{{ vlan.id }}" class="inline-form">
+      <form method="post" action="/scan/{{ vlan.id }}" class="inline-form js-vlan-scan-form">
         <button type="submit" class="primary">Jetzt scannen</button>
       </form>
       <form method="post" action="/logout" class="inline-form">
@@ -48,18 +48,20 @@
       </div>
     </div>
 
-    <!-- Erfolgsmeldung nach dem Speichern oder Kopieren -->
+    <!-- Erfolgsmeldung nach dem Scannen, Speichern oder Kopieren -->
     <div
       id="saveSuccessBanner"
       role="status"
       aria-live="polite"
       class="notice-success"
-      {% if not saved %}hidden{% endif %}
+      {% if not saved and not scanned %}hidden{% endif %}
     >
       <span id="saveSuccessText">
-        {% if saved_ip %}
+        {% if scanned %}
+          Scan für {{ vlan.name }} abgeschlossen.
+        {% elif saved_ip %}
           Änderungen für {{ saved_ip }} erfolgreich gespeichert.
-        {% else %}
+        {% elif saved %}
           Änderungen erfolgreich gespeichert.
         {% endif %}
       </span>
@@ -372,6 +374,73 @@
         }
       });
 
+      // Zwischenablage-Funktion mit Fallback für HTTP-Kontexte
+      async function copyToClipboard(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return;
+        }
+        const helper = document.createElement("textarea");
+        helper.value = text;
+        helper.setAttribute("readonly", "");
+        helper.style.position = "fixed";
+        helper.style.left = "-9999px";
+        document.body.appendChild(helper);
+        helper.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(helper);
+        if (!ok) {
+          throw new Error("execCommand copy fehlgeschlagen");
+        }
+      }
+
+      function showCopyToast(message, isError) {
+        let toast = document.getElementById("copyToast");
+        if (!toast) {
+          toast = document.createElement("div");
+          toast.id = "copyToast";
+          toast.className = "copy-toast";
+          toast.setAttribute("role", "status");
+          toast.setAttribute("aria-live", "polite");
+          document.body.appendChild(toast);
+        }
+        toast.textContent = message;
+        toast.classList.toggle("is-error", Boolean(isError));
+        toast.classList.add("is-visible");
+
+        clearTimeout(toast._hideTimer);
+        toast._hideTimer = setTimeout(() => {
+          toast.classList.remove("is-visible");
+        }, 2200);
+      }
+
+      const saveBanner = document.getElementById("saveSuccessBanner");
+      const saveText = document.getElementById("saveSuccessText");
+
+      // Scan-Feedback für "Jetzt scannen" und Bereinigung von ?scanned=1
+      document.querySelectorAll(".js-vlan-scan-form").forEach((form) => {
+        form.addEventListener("submit", () => {
+          const btn = form.querySelector('button[type="submit"]');
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = "Scan läuft...";
+          }
+          const msg = "Scan läuft – Seite wird nach Abschluss neu geladen...";
+          if (saveText) {
+            saveText.textContent = msg;
+          }
+          if (saveBanner) {
+            saveBanner.hidden = false;
+          }
+          showCopyToast(msg, false);
+        });
+      });
+
+      if (window.location.search.includes("scanned=")) {
+        const cleanUrl = window.location.pathname + window.location.hash;
+        window.history.replaceState({}, "", cleanUrl);
+      }
+
       // Modal für weitere IPs und verlinkte Bereiche
       const otherIpsModal = document.getElementById("otherIpsModal");
       const otherIpsTitle = document.getElementById("otherIpsTitle");
@@ -591,8 +660,6 @@
       const editTitle = document.getElementById("editIpTitle");
       const closeEditTop = document.getElementById("closeEditIpTop");
       const cancelEditBtn = document.getElementById("cancelEditIpBtn");
-      const saveBanner = document.getElementById("saveSuccessBanner");
-      const saveText = document.getElementById("saveSuccessText");
 
       const inpIsStatic = document.getElementById("editIsStatic");
       const inpMac = document.getElementById("editMacAddress");
@@ -644,46 +711,6 @@
 
       if (closeEditTop && editModal) closeEditTop.addEventListener("click", () => editModal.close());
       if (cancelEditBtn && editModal) cancelEditBtn.addEventListener("click", () => editModal.close());
-
-      // Zwischenablage-Funktion mit Fallback für HTTP-Kontexte
-      async function copyToClipboard(text) {
-        if (navigator.clipboard && window.isSecureContext) {
-          await navigator.clipboard.writeText(text);
-          return;
-        }
-        const helper = document.createElement("textarea");
-        helper.value = text;
-        helper.setAttribute("readonly", "");
-        helper.style.position = "fixed";
-        helper.style.left = "-9999px";
-        document.body.appendChild(helper);
-        helper.select();
-        const ok = document.execCommand("copy");
-        document.body.removeChild(helper);
-        if (!ok) {
-          throw new Error("execCommand copy fehlgeschlagen");
-        }
-      }
-
-      function showCopyToast(message, isError) {
-        let toast = document.getElementById("copyToast");
-        if (!toast) {
-          toast = document.createElement("div");
-          toast.id = "copyToast";
-          toast.className = "copy-toast";
-          toast.setAttribute("role", "status");
-          toast.setAttribute("aria-live", "polite");
-          document.body.appendChild(toast);
-        }
-        toast.textContent = message;
-        toast.classList.toggle("is-error", Boolean(isError));
-        toast.classList.add("is-visible");
-
-        clearTimeout(toast._hideTimer);
-        toast._hideTimer = setTimeout(() => {
-          toast.classList.remove("is-visible");
-        }, 2200);
-      }
 
       const checkIconSvg =
         '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">' +

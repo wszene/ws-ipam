@@ -388,7 +388,12 @@ async def logout(request: Request) -> RedirectResponse:
 
 
 @app.get("/")
-async def index(request: Request, added: int = Query(default=0)) -> Any:
+async def index(
+    request: Request,
+    added: int = Query(default=0),
+    scanned: str = Query(default=""),
+    scanned_vlan: int | None = Query(default=None),
+) -> Any:
     """Lädt alle VLANs samt IP-Kacheln und Statuszählern für die Startseite."""
     redirect = _require_auth(request)
     if redirect:
@@ -497,6 +502,8 @@ async def index(request: Request, added: int = Query(default=0)) -> Any:
             "scan_interval_seconds": interval_sec,
             "scan_interval_label": format_scan_interval_label(interval_sec),
             "added": bool(added),
+            "scanned": scanned.strip(),
+            "scanned_vlan": scanned_vlan,
         },
     )
 
@@ -691,10 +698,14 @@ async def trigger_vlan_scan(vlan_id: int, request: Request) -> RedirectResponse:
 
     await scan_vlan(vlan_id, default_dns_servers=get_active_default_dns())
     referer = request.headers.get("referer")
-    target_url = (
-        f"/vlan/{vlan_id}" if referer and f"/vlan/{vlan_id}" in referer else "/"
+    if referer and f"/vlan/{vlan_id}" in referer:
+        return RedirectResponse(
+            url=f"/vlan/{vlan_id}?scanned=1", status_code=status.HTTP_303_SEE_OTHER
+        )
+    return RedirectResponse(
+        url=f"/?scanned=vlan&scanned_vlan={vlan_id}",
+        status_code=status.HTTP_303_SEE_OTHER,
     )
-    return RedirectResponse(url=target_url, status_code=status.HTTP_303_SEE_OTHER)
 
 
 @app.post("/scan-all")
@@ -705,7 +716,7 @@ async def trigger_scan_all(request: Request) -> RedirectResponse:
         return redirect
 
     await scan_all_vlans(default_dns_servers=get_active_default_dns())
-    return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(url="/?scanned=all", status_code=status.HTTP_303_SEE_OTHER)
 
 
 # --- VLAN-Detailansicht & IP-Aktionen ---
@@ -721,6 +732,7 @@ async def vlan_detail(
     focus_ip: str = Query(default=""),
     saved: int = Query(default=0),
     saved_ip: str = Query(default=""),
+    scanned: int = Query(default=0),
 ) -> Any:
     """Zeigt die gefilterte IP-Tabelle und Host-Details eines VLANs an."""
     redirect = _require_auth(request)
@@ -823,6 +835,7 @@ async def vlan_detail(
             "focus_ip": focus_ip.strip(),
             "saved": bool(saved),
             "saved_ip": saved_ip.strip(),
+            "scanned": bool(scanned),
         },
     )
 
