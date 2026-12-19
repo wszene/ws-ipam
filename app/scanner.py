@@ -207,7 +207,7 @@ def _get_vlan_pve_config(conn: Any, vlan_id: int) -> tuple[bool, int | None, str
 
 
 def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
-    """Ergänzt leere MAC-Adressen und bereinigte PVE-Notizen aus dem PVE-Cache für ein VLAN."""
+    """Ergänzt leere MAC-Adressen, bereinigte PVE-Notizen und is_static=1 aus dem PVE-Cache."""
     conn = get_connection()
     try:
         tables = {
@@ -296,8 +296,14 @@ def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
             ):
                 by_mac[mac_str] = r
 
+        ip_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(ips)").fetchall()
+        }
+        has_static = "is_static" in ip_cols
+        select_static = ", is_static" if has_static else ""
+
         ip_rows = conn.execute(
-            "SELECT id, ip, mac_address, note FROM ips WHERE vlan_id = ?",
+            f"SELECT id, ip, mac_address, note{select_static} FROM ips WHERE vlan_id = ?",
             (vlan_id,),
         ).fetchall()
 
@@ -307,6 +313,7 @@ def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
             raw_cur_mac = (ip_row["mac_address"] or "").strip().lower()
             cur_mac = _normalize_mac(raw_cur_mac)
             cur_note = (ip_row["note"] or "").strip()
+            cur_static = int(ip_row["is_static"] or 0) if has_static else 1
 
             match = by_ip.get(ip_str) or (by_mac.get(cur_mac) if cur_mac else None)
             if not match:
@@ -323,11 +330,22 @@ def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
             else:
                 new_note = cur_note
 
-            if new_mac != raw_cur_mac or new_note != cur_note:
-                conn.execute(
-                    "UPDATE ips SET mac_address = ?, note = ? WHERE id = ?",
-                    (new_mac, new_note, ip_row["id"]),
-                )
+            new_static = 1
+            mac_changed = new_mac != raw_cur_mac
+            note_changed = new_note != cur_note
+            static_changed = has_static and cur_static != new_static
+
+            if mac_changed or note_changed or static_changed:
+                if has_static:
+                    conn.execute(
+                        "UPDATE ips SET mac_address = ?, note = ?, is_static = ? WHERE id = ?",
+                        (new_mac, new_note, new_static, ip_row["id"]),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE ips SET mac_address = ?, note = ? WHERE id = ?",
+                        (new_mac, new_note, ip_row["id"]),
+                    )
                 updated += 1
 
         if updated:
