@@ -94,22 +94,22 @@
     <table class="ip-detail-table">
       <colgroup>
         <col class="col-ip" />
+        <col class="col-other-ips" />
         <col class="col-status" />
         <col class="col-static" />
         <col class="col-mac" />
         <col class="col-dns" />
-        <col class="col-other-ips" />
         <col class="col-note" />
         <col class="col-action" />
       </colgroup>
       <thead>
         <tr>
           <th>IP-Adresse</th>
+          <th>Weitere IPs</th>
           <th>Status</th>
           <th>Statische IP</th>
           <th>MAC-Adresse</th>
           <th>DNS-Name</th>
-          <th>Weitere IPs</th>
           <th>Notiz</th>
           <th>Aktion</th>
         </tr>
@@ -117,7 +117,6 @@
       <tbody>
         {% for item in ips %}
         {% set row_id = "ip-" ~ (item.ip | replace(".", "-")) %}
-        {% set vlan_label = ("VLAN " ~ vlan.vlan_id) if vlan.vlan_id else ("Bereich " ~ vlan.cidr) %}
         <tr
           id="{{ row_id }}"
           class="{% if focus_ip and focus_ip == item.ip %}highlight-row{% endif %}"
@@ -146,6 +145,7 @@
                 data-pve-node="{{ item.pve_node or item.node or '' }}"
                 data-pve-interfaces-count="{{ item.pve_interfaces_count or '' }}"
                 data-pve-other-ips="{{ item.pve_other_ips or '' }}"
+                data-pve-other-ips-details="{{ item.pve_other_ips_details or '' }}"
               >{{ item.ip }}</button>
               <button
                 type="button"
@@ -160,6 +160,19 @@
                 </svg>
               </button>
             </div>
+          </td>
+          <td>
+            {% if item.pve_other_ips_targets %}
+              <span class="badge" title="{{ item.pve_other_ips_details or item.pve_other_ips }}">
+                Ja: {{ item.pve_other_ips_targets }}
+              </span>
+            {% elif item.pve_other_ips %}
+              <span class="badge" title="{{ item.pve_other_ips }}">
+                Ja: {{ item.pve_other_ips }}
+              </span>
+            {% else %}
+              <span class="hint-muted">Nein</span>
+            {% endif %}
           </td>
           <td class="col-status-cell">
             <span class="badge status-{{ item.status }}">{{ item.status }}</span>
@@ -215,17 +228,6 @@
               <span class="hint-manual">bitte manuell eintragen</span>
             {% else %}
               <span class="hint-muted">-</span>
-            {% endif %}
-          </td>
-          <td>
-            {% if item.pve_other_ips %}
-              {% if item.pve_other_ips_in_vlan %}
-                <span class="badge" title="{{ item.pve_other_ips }}">Ja im {{ vlan_label }}</span>
-              {% else %}
-                <span class="badge" title="{{ item.pve_other_ips }}">Ja (extern)</span>
-              {% endif %}
-            {% else %}
-              <span class="hint-muted">Nein</span>
             {% endif %}
           </td>
           <td class="note-cell">{{ item.note or "-" }}</td>
@@ -457,11 +459,13 @@
             count += 1;
           }
 
+          const otherDetailsVal = (d.pveOtherIpsDetails || "").trim();
           const otherIpsVal = (d.pveOtherIps || "").trim();
           const ifaceCountNum = parseInt(d.pveInterfacesCount || "0", 10) || 0;
-          if (otherIpsVal) {
+          if (otherDetailsVal || otherIpsVal) {
+            const baseText = otherDetailsVal || otherIpsVal;
             const suffix = ifaceCountNum > 1 ? ` (${ifaceCountNum} NICs/IPs)` : "";
-            appendInfoRow("Weitere IPs / NICs", `${otherIpsVal}${suffix}`);
+            appendInfoRow("Weitere IPs / NICs", `${baseText}${suffix}`);
             count += 1;
           }
 

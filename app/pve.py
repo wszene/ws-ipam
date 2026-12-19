@@ -458,6 +458,65 @@ def sync_all_pve_clusters() -> str:
     return " | ".join(ok_parts)
 
 
+def _load_vlan_networks(
+    conn: sqlite3.Connection,
+) -> list[tuple[ipaddress._BaseNetwork, str]]:
+    """Lädt alle VLANs/Bereiche als (Netzwerk, Label) sortiert nach Prefixlänge."""
+    rows = conn.execute(
+        "SELECT id, name, vlan_id, cidr FROM vlans ORDER BY id ASC"
+    ).fetchall()
+    nets: list[tuple[ipaddress._BaseNetwork, str]] = []
+    for r in rows:
+        cidr_raw = str(r["cidr"] or "").strip()
+        if not cidr_raw:
+            continue
+        try:
+            if "/" in cidr_raw:
+                net = ipaddress.ip_network(cidr_raw, strict=False)
+            elif "-" in cidr_raw:
+                start_s, end_s = [p.strip() for p in cidr_raw.split("-", 1)]
+                start_ip = ipaddress.ip_address(start_s)
+                end_ip = ipaddress.ip_address(end_s)
+                if start_ip.version != end_ip.version:
+                    continue
+                nets_from_range = list(
+                    ipaddress.summarize_address_range(start_ip, end_ip)
+                )
+                if not nets_from_range:
+                    continue
+                net = nets_from_range[0]
+            else:
+                continue
+        except ValueError:
+            continue
+
+        vlan_tag = r["vlan_id"]
+        name = str(r["name"] or "").strip()
+        if vlan_tag and name:
+            label = f"VLAN {vlan_tag} ({name})"
+        elif vlan_tag:
+            label = f"VLAN {vlan_tag}"
+        elif name:
+            label = name
+        else:
+            label = str(net)
+        nets.append((net, label))
+
+    nets.sort(key=lambda entry: entry[0].prefixlen, reverse=True)
+    return nets
+
+
+def _match_ip_to_vlan_label(
+    ip_obj: ipaddress._BaseAddress,
+    vlan_nets: list[tuple[ipaddress._BaseNetwork, str]],
+) -> str:
+    """Sucht das passendste VLAN/Netzwerk für eine IP-Adresse."""
+    for net, label in vlan_nets:
+        if ip_obj.version == net.version and ip_obj in net:
+            return label
+    return ""
+
+
 def attach_pve_metadata(
     conn: sqlite3.Connection,
     vlan_cidr: str | None,
@@ -465,7 +524,7 @@ def attach_pve_metadata(
     *,
     cluster_id: int | None = None,
 ) -> None:
-    """Hängt PVE-Metadaten (inkl. Multi-NIC-Infos) an die IP-Einträge an."""
+    """Hängt PVE-Metadaten (inkl. Multi-NIC- und Zielbereichs-Infos) an die IP-Einträge an."""
     if not ips:
         return
 
@@ -485,6 +544,8 @@ def attach_pve_metadata(
             network = ipaddress.ip_network(cidr_str, strict=False)
         except ValueError:
             network = None
+
+    vlan_nets = _load_vlan_networks(conn)
 
     where_sql = "COALESCE(c.enabled, 1) = 1"
     params: list[Any] = []
@@ -577,13 +638,27 @@ def attach_pve_metadata(
         other_ips = [ip for ip in all_guest_ips if ip != ip_str]
         iface_count = max(len(guest_ifaces.get(guest_id, set())), len(all_guest_ips))
 
-        other_in_vlan: list[str] = []
+        other_targets: list[str] = []
+        other_details: list[str] = []
         for oip in other_ips:
             try:
-                if network is not None and ipaddress.ip_address(oip) in network:
-                    other_in_vlan.append(oip)
+                oip_obj = ipaddress.ip_address(oip)
             except ValueError:
-                pass
+                other_details.append(oip)
+                continue
+
+            matched_label = _match_ip_to_vlan_label(oip_obj, vlan_nets)
+            if matched_label:
+                if matched_label not in other_targets:
+                    other_targets.append(matched_label)
+                other_details.append(f"{oip} ({matched_label})")
+            else:
+                cidr_fallback = (
+                    f"{oip_obj}/32" if oip_obj.version == 4 else f"{oip_obj}/128"
+                )
+                if cidr_fallback not in other_targets:
+                    other_targets.append(cidr_fallback)
+                other_details.append(f"{oip} ({cidr_fallback})")
 
         item["pve_guest_type"] = match["guest_type"] or ""
         item["pve_guest_name"] = match["guest_name"] or ""
@@ -592,4 +667,5 @@ def attach_pve_metadata(
         item["pve_node"] = match["node"] or ""
         item["pve_interfaces_count"] = iface_count
         item["pve_other_ips"] = ", ".join(other_ips)
-        item["pve_other_ips_in_vlan"] = ", ".join(other_in_vlan)
+        item["pve_other_ips_targets"] = ", ".join(other_targets)
+        item["pve_other_ips_details"] = ", ".join(other_details)
