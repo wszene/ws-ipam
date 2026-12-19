@@ -88,3 +88,33 @@ ws-ipam/
 ├── LICENSE
 └── .gitignore
 ```
+
+## Changelog
+
+## [2026-12-19]
+
+### Added
+- **Datenbankschema (`app/database.py`):**
+  - Neue Spalten in `vlans`: `scan_interval_seconds`, `max_fail_count` und `last_scan` inklusive Schema-Migrationen (`_ensure_column`) und Index `idx_vlans_last_scan`.
+  - Neue Spalte in `ips`: `reservation_note` (`INTEGER NOT NULL DEFAULT 0`), um Reservierungs-Kommentare von manuellen Notizen zu unterscheiden.
+  - Tabellen und Hilfsfunktionen für die Proxmox-VE-API-Anbindung: `pve_clusters` (mehrere Cluster mit API-Token, SSL/Timeout-Optionen und Sync-Status), `pve_guests` (VM-/LXC-Inventar-Cache), `pve_guest_interfaces` (1:n-Multi-NIC-/Multi-IP-Zuordnung) sowie `list_pve_clusters`, `upsert_pve_guest`, `replace_pve_guest_interfaces` und `find_pve_matches_for_ip`.
+- **IP-Reservierung & Status „reserviert“:**
+  - Neuer Endpunkt `POST /ips/{ip_id}/reserve` in `app/routers/vlans.py` (erlaubt Reservierung ausschließlich bei `status == 'frei'`, setzt `reservation_note = 1` und `fail_count = 0`).
+  - Statusfilter in der VLAN-Detailansicht um `reserviert` erweitert sowie `reserviert_count` auf der Startseite ergänzt.
+  - Neuer grüner **„Reservieren“**-Button (`js-reserve-ip-btn`) in der Aktionsspalte freier IPs samt `<dialog id="reserveIpModal">` für den Reservierungskommentar in `vlan_detail.html`.
+  - Legenden-Badge, Akkordeon-Zähler und Kachel-Status für `reserviert` in `index.html` ergänzt (inkl. Notiz im Kachel-Tooltip).
+- **UI & Styling (`style.css`):**
+  - Neue CSS-Variablen und Regeln für den Status `reserviert` (`--res-bg`, `--res-border`, `--res-text`, `--res-tile-bg`, `.status-reserviert`, `.tile-reserviert`).
+  - Neue CSS-Variablen und Button-Regeln für `button.js-reserve-ip-btn` (`--bg-reserve`, `--bg-reserve-hover`, `--border-reserve`, `--text-reserve`) jeweils für Standard-Dark- und High-Contrast-Theme.
+  - `.notice-error`-Bannerklasse in `style.css` ergänzt.
+
+### Changed
+- **PVE-Anreicherung & Scanner-Logik (`app/scanner.py`):**
+  - `apply_pve_enrichment()` gleicht VLAN-Scans gegen den PVE-Cache ab (MAC-Adressen, bereinigte Notizen ohne Secrets/Trennlinien, `is_static = 1` sowie Filterung auf `pve_enabled` und optional `pve_cluster_id`).
+  - `scan_vlan()` liest `reservation_note` mit aus: Bei nicht erreichbaren IPs bleibt `status == 'reserviert'` samt Kommentar und `fail_count = 0` unverändert erhalten.
+  - Sobald eine reservierte IP wieder erreichbar ist (`alive == True`), wird `status = 'belegt'`, `fail_count = 0`, `reservation_note = 0` gesetzt und der Reservierungs-Kommentar (`note`) geleert, sodass der anschließende PVE-Abgleich (`apply_pve_enrichment`) die PVE-Notiz übernehmen kann.
+- **IP-Bearbeitung & Freigabe (`app/routers/vlans.py`, `vlan_detail.html`):**
+  - Beim manuellen Speichern (`update_ip_details`) wird `reservation_note = 0` gesetzt, damit manuelle Notizen beim nächsten Scan erhalten bleiben.
+  - `release_ip` und der **„Freigeben“**-Button unterstützen nun neben `nicht_erreichbar` auch `reserviert` (inkl. angepasster Bestätigungsmeldung und automatischem Löschen von Reservierungs-Notizen).
+- **Templates & Cache-Busting:**
+  - `index.html` und `vlan_detail.html` vollständig mit allen neuen Feldern, PVE-Cluster-Auswahl, Overrides (`scan_interval_seconds`, `max_fail_count`), Modals und Zählern aktualisiert; `style.css`-Version auf `v=20261219a` (bzw. `v=20261219b` nach der Button-Änderung) angehoben.
