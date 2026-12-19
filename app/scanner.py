@@ -207,7 +207,7 @@ def _get_vlan_pve_config(conn: Any, vlan_id: int) -> tuple[bool, int | None, str
 
 
 def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
-    """Ergänzt leere MAC-Adressen und Notizen aus dem PVE-Cache für ein VLAN."""
+    """Ergänzt leere MAC-Adressen und bereinigte PVE-Notizen aus dem PVE-Cache für ein VLAN."""
     conn = get_connection()
     try:
         tables = {
@@ -313,17 +313,7 @@ def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
                 continue
 
             new_mac = cur_mac or _normalize_mac(match["mac_address"])
-
-            guest_type = (match["guest_type"] or "guest").upper()
-            pve_note = (
-                f"PVE {guest_type} {match['vmid']} "
-                f"({match['guest_name']}) @ {match['node']}"
-            )
-            if match["tags"]:
-                pve_note += f" [{match['tags']}]"
-            short_title = _sanitize_pve_note(match["notes"])
-            if short_title:
-                pve_note = f"{pve_note}\n{short_title}"
+            pve_note = _sanitize_pve_note(match["notes"])
 
             is_auto_pve_note = cur_note.startswith(
                 ("PVE LXC ", "PVE QEMU ", "PVE GUEST ")
