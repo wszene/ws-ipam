@@ -91,6 +91,12 @@
   --col-dns: 17%;
   --col-note: 27%;
   --col-action: 11%;
+
+  /* Reservieren-Button */
+  --bg-reserve: #14532d;
+  --bg-reserve-hover: #166534;
+  --border-reserve: #22c55e;
+  --text-reserve: #dcfce7;
 }
 
 /* Optionales High-Contrast-Theme */
@@ -163,6 +169,12 @@
   --free-bg: #111827;
   --free-border: #e5e7eb;
   --free-tile-border: #9ca3af;
+
+  /* Reservieren-Button */
+  --bg-reserve: #166534;
+  --bg-reserve-hover: #15803d;
+  --border-reserve: #86efac;
+  --text-reserve: #ffffff;
 }
 
 [data-theme="high-contrast"] :focus-visible {
@@ -433,6 +445,17 @@ button.primary:hover:not(:disabled) {
 .theme-toggle-btn.is-active {
   border-color: var(--border-accent);
   box-shadow: inset 0 0 0 1px var(--border-accent);
+}
+
+button.js-reserve-ip-btn {
+  background: var(--bg-reserve);
+  border-color: var(--border-reserve);
+  color: var(--text-reserve);
+  font-weight: 600;
+}
+
+button.js-reserve-ip-btn:hover:not(:disabled) {
+  background: var(--bg-reserve-hover);
 }
 
 .btn-link {
