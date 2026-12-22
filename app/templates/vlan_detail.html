@@ -13,7 +13,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/style.css?v=20261219a" />
+  <link rel="stylesheet" href="/static/style.css?v=20261219b" />
 </head>
 <body>
   <!-- Kopfbereich: mittig Titel + Subtitle, rechts Navigation und Scan-Aktionen -->
@@ -148,6 +148,8 @@
                 data-pve-guest-type="{{ item.pve_guest_type or item.guest_type or '' }}"
                 data-pve-guest-name="{{ item.pve_guest_name or item.guest_name or '' }}"
                 data-pve-vmid="{{ item.pve_vmid or item.vmid or '' }}"
+                data-pve-os="{{ item.pve_os or item.os or '' }}"
+                data-pve-tags="{{ item.pve_tags or item.tags or '' }}"
                 data-pve-cluster-name="{{ item.pve_cluster_name or item.cluster_name or item.pve_cluster or '' }}"
                 data-pve-node="{{ item.pve_node or item.node or '' }}"
                 data-pve-interfaces-count="{{ item.pve_interfaces_count or '' }}"
@@ -643,6 +645,15 @@
           const vmLxcVal = buildVmLxcValue(d);
           if (vmLxcVal) {
             appendInfoRow("VM/LXC", vmLxcVal);
+            count += 1;
+
+            // Direkt unter VM/LXC: OS (Zeile 2) und Tags (Zeile 3)
+            const osVal = (d.pveOs || "").trim();
+            appendInfoRow("OS", osVal || "-");
+            count += 1;
+
+            const tagsVal = (d.pveTags || "").trim();
+            appendInfoRow("Tags", tagsVal || "-");
             count += 1;
           }
 
