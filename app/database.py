@@ -147,6 +147,7 @@ def init_db() -> None:
             guest_type TEXT NOT NULL CHECK (guest_type IN ('qemu', 'lxc')),
             vmid INTEGER NOT NULL,
             name TEXT NOT NULL DEFAULT '',
+            os TEXT NOT NULL DEFAULT '',
             tags TEXT NOT NULL DEFAULT '',
             notes TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT '',
@@ -156,6 +157,7 @@ def init_db() -> None:
         )
         """
     )
+    _ensure_column(conn, "pve_guests", "os", "TEXT NOT NULL DEFAULT ''")
 
     # 1:n-Schnittstellentabelle für Multi-NIC / Multi-IP über VLAN-Grenzen hinweg
     cur.execute(
@@ -255,6 +257,7 @@ def upsert_pve_guest(
     guest_type: str,
     vmid: int,
     name: str,
+    os_name: str = "",
     tags: str,
     notes: str,
     status: str,
@@ -264,12 +267,13 @@ def upsert_pve_guest(
     conn.execute(
         """
         INSERT INTO pve_guests (
-            cluster_id, node, guest_type, vmid, name, tags, notes, status, last_synced_at
+            cluster_id, node, guest_type, vmid, name, os, tags, notes, status, last_synced_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(cluster_id, guest_type, vmid) DO UPDATE SET
             node = excluded.node,
             name = excluded.name,
+            os = excluded.os,
             tags = excluded.tags,
             notes = excluded.notes,
             status = excluded.status,
@@ -281,6 +285,7 @@ def upsert_pve_guest(
             guest_type,
             vmid,
             name or "",
+            os_name or "",
             tags or "",
             notes or "",
             status or "",
@@ -360,6 +365,7 @@ def find_pve_matches_for_ip(
             g.guest_type,
             g.vmid,
             g.name AS guest_name,
+            g.os,
             g.tags,
             g.notes,
             g.status,

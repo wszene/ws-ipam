@@ -272,6 +272,12 @@ def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
         if not {"pve_clusters", "pve_guests", "pve_guest_interfaces"}.issubset(tables):
             return 0
 
+        guest_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(pve_guests)").fetchall()
+        }
+        os_col_sql = "g.os," if "os" in guest_cols else "'' AS os,"
+
         enabled, cluster_id, db_cidr = _get_vlan_pve_config(conn, vlan_id)
         if not enabled:
             return 0
@@ -296,6 +302,7 @@ def apply_pve_enrichment(vlan_id: int, cidr_or_range: str) -> int:
                 g.vmid,
                 g.guest_type,
                 g.name AS guest_name,
+                {os_col_sql}
                 g.node,
                 g.tags,
                 g.notes,

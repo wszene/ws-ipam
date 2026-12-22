@@ -33,6 +33,35 @@ _IGNORED_IFACE_PREFIXES = (
 )
 _SOURCE_RANK = {"agent": 3, "lxc_status": 2, "config": 1}
 
+# Lesbare Zuordnung für bekannte Proxmox-ostype-Werte (QEMU & LXC)
+_OSTYPE_LABELS = {
+    "l24": "Linux 2.4 Kernel",
+    "l26": "Linux",
+    "other": "Sonstiges",
+    "solaris": "Solaris",
+    "w2k": "Windows 2000",
+    "w2k3": "Windows Server 2003",
+    "w2k8": "Windows Server 2008",
+    "wvista": "Windows Vista",
+    "win7": "Windows 7",
+    "win8": "Windows 8",
+    "win10": "Windows 10",
+    "win11": "Windows 11",
+    "debian": "Debian",
+    "ubuntu": "Ubuntu",
+    "alpine": "Alpine Linux",
+    "archlinux": "Arch Linux",
+    "centos": "CentOS",
+    "fedora": "Fedora",
+    "gentoo": "Gentoo",
+    "opensuse": "openSUSE",
+    "rocky": "Rocky Linux",
+    "alma": "AlmaLinux",
+    "devuan": "Devuan",
+    "nixos": "NixOS",
+    "unmanaged": "Nicht verwaltet",
+}
+
 
 class PveApiError(RuntimeError):
     """Fehler bei der Kommunikation mit der Proxmox-VE-API."""
@@ -114,6 +143,44 @@ def _pve_get_json(
     if isinstance(payload, dict) and "data" in payload:
         return payload["data"]
     return payload
+
+
+def _extract_guest_os(
+    cluster: dict[str, Any],
+    node: str,
+    guest_type: str,
+    vmid: int,
+    config_data: dict[str, Any],
+) -> str:
+    """Ermittelt das Gast-OS aus Config (ostype) und bei QEMU optional über den Guest Agent."""
+    raw_ostype = str(config_data.get("ostype") or "").strip()
+    os_label = _OSTYPE_LABELS.get(raw_ostype.lower(), raw_ostype)
+
+    if guest_type == "qemu":
+        agent_os = _pve_get_json(
+            cluster,
+            f"/nodes/{node}/qemu/{vmid}/agent/get-osinfo",
+            allow_guest_agent_errors=True,
+        )
+        if isinstance(agent_os, dict):
+            result = (
+                agent_os.get("result")
+                if isinstance(agent_os.get("result"), dict)
+                else agent_os
+            )
+            if isinstance(result, dict):
+                pretty = str(
+                    result.get("pretty-name") or result.get("name") or ""
+                ).strip()
+                version = str(result.get("version") or "").strip()
+                if pretty:
+                    return (
+                        f"{pretty} ({version})"
+                        if version and version not in pretty
+                        else pretty
+                    )
+
+    return os_label
 
 
 def _extract_config_nics(config_data: dict[str, Any]) -> dict[str, dict[str, str]]:
@@ -364,6 +431,7 @@ def sync_pve_cluster(cluster_id: int) -> str:
             )
             cfg_dict = config_data if isinstance(config_data, dict) else {}
             notes = str(cfg_dict.get("description") or "").strip()
+            os_name = _extract_guest_os(cluster, node, guest_type, vmid, cfg_dict)
 
             if guest_type == "lxc":
                 ifaces = _collect_lxc_interfaces(cluster, node, vmid, cfg_dict)
@@ -377,6 +445,7 @@ def sync_pve_cluster(cluster_id: int) -> str:
                         "guest_type": guest_type,
                         "vmid": vmid,
                         "name": str(item.get("name") or "").strip(),
+                        "os": os_name,
                         "tags": str(item.get("tags") or "").strip(),
                         "notes": notes,
                         "status": str(item.get("status") or "").strip(),
@@ -397,6 +466,7 @@ def sync_pve_cluster(cluster_id: int) -> str:
                     guest_type=meta["guest_type"],
                     vmid=meta["vmid"],
                     name=meta["name"],
+                    os_name=meta["os"],
                     tags=meta["tags"],
                     notes=meta["notes"],
                     status=meta["status"],
@@ -525,7 +595,7 @@ def attach_pve_metadata(
     *,
     cluster_id: int | None = None,
 ) -> None:
-    """Hängt PVE-Metadaten (inkl. Multi-NIC- und Zielbereichs-Infos) an die IP-Einträge an."""
+    """Hängt PVE-Metadaten (inkl. OS, Tags, Multi-NIC- und Zielbereichs-Infos) an."""
     if not ips:
         return
 
@@ -537,6 +607,12 @@ def attach_pve_metadata(
     }
     if not {"pve_clusters", "pve_guests", "pve_guest_interfaces"}.issubset(tables):
         return
+
+    guest_cols = {
+        r["name"] for r in conn.execute("PRAGMA table_info(pve_guests)").fetchall()
+    }
+    has_os_col = "os" in guest_cols
+    os_select = "g.os," if has_os_col else "'' AS os,"
 
     network = None
     cidr_str = (vlan_cidr or "").strip()
@@ -561,6 +637,8 @@ def attach_pve_metadata(
             g.vmid,
             g.guest_type,
             g.name AS guest_name,
+            {os_select}
+            g.tags,
             g.node,
             c.name AS cluster_name,
             i.interface_name,
@@ -681,9 +759,16 @@ def attach_pve_metadata(
                     }
                 )
 
+        raw_tags = str(match["tags"] or "").strip()
+        formatted_tags = ", ".join(
+            t.strip() for t in raw_tags.replace(";", ",").split(",") if t.strip()
+        )
+
         item["pve_guest_type"] = match["guest_type"] or ""
         item["pve_guest_name"] = match["guest_name"] or ""
         item["pve_vmid"] = str(match["vmid"]) if match["vmid"] is not None else ""
+        item["pve_os"] = str(match["os"] or "").strip()
+        item["pve_tags"] = formatted_tags
         item["pve_cluster_name"] = match["cluster_name"] or ""
         item["pve_node"] = match["node"] or ""
         item["pve_interfaces_count"] = iface_count

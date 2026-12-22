@@ -442,6 +442,8 @@ async def vlan_detail(
                     "auto_dns": auto_dns,
                     "manual_dns": manual_dns,
                     "display_dns": auto_dns or manual_dns,
+                    "pve_os": "",
+                    "pve_tags": "",
                 }
             )
 
